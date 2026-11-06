@@ -103,7 +103,11 @@ async function runViewport(browser, vp, seed) {
       await fn();
     } catch (e) {
       cur.ok = false;
-      cur.problems.push('interaction failed: ' + e.message.split('\n')[0]);
+      // Keep Playwright's "waiting for …" line so a timeout says what it was waiting for.
+      const lines = e.message.split('\n');
+      const waiting = lines.find((l) => /waiting for/.test(l));
+      cur.problems.push('interaction failed: ' + lines[0] + (waiting ? ` [${waiting.replace(/\x1b\[[0-9;]*m/g, '').trim()}]` : ''));
+      await p.screenshot({ path: `${S}${vp.id}-${name}-FAILED.png`, fullPage: true }).catch(() => {});
     }
     if (auditIt) {
       try {
@@ -482,7 +486,8 @@ async function seed(browser) {
     await browser.close();
   }
   fs.writeFileSync(S + 'summary.json', JSON.stringify(results, null, 2));
-  const total = Object.values(results).flat().length;
-  console.log(`\n${total - failures}/${total} page checks passed; screenshots in ${S}`);
+  const all = Object.values(results).flat();
+  const passed = all.filter((r) => r.ok).length;
+  console.log(`\n${passed}/${all.length} page checks passed${all.length ? '' : ' (setup failed before any page was checked)'}; screenshots in ${S}`);
   process.exit(failures ? 1 : 0);
 })();

@@ -252,3 +252,19 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
   3. **Phones, report matrix:** the sticky unit column took ~60 % of the screen and the person's name scrolled away. Below `sm`, the name column is now sticky (max 10rem, wraps at word boundaries) and the unit column is narrow.
   4. **Member list (all viewports):** opening a member within 350 ms of typing in the search box could send the user back to the list when the server was slow. The debounced `router.replace` overrode the navigation; reproduced 4/4 with a 1 s slower detail page. A pending search update is now cancelled when a link is followed (0/4). A regression check was added.
 - **Result:** 120/120 page checks pass, no warnings. Regression: typecheck, lint, 142/142 Vitest, and all 5 functional E2E suites.
+
+### Step 7: Full regression ✅ (details: [`REGRESSION.md`](REGRESSION.md))
+- **Phase 1 E2E added to the repo:** `e2e/foundation.e2e.cjs` (25 checks) is now part of `npm run e2e`. It previously existed only as an unchecked scratch script.
+- **Requirement traceability matrix:** every approved requirement (master prompt, plan decisions, Phase 2–6 conditions) is mapped to the test that proves it.
+- **Problems found and fixed:**
+  - Stale dashboard placeholder text.
+  - The approved *Dashboard → Attendance Summary* had never been implemented. It is now a read-only current-month summary per ledger, with the same scope and counting rules as the reports; tests were mutation-checked.
+  - Notes typed during a report reload were lost (5/6 → 0/6).
+  - A type error that Vitest alone did not catch.
+- **Final run** (fresh `office_ledger_regression` DB, production build):
+  - tsc and ESLint clean
+  - 145/145 Vitest
+  - E2E: foundation 25, ledger 26, programmes 22, attendance 27, reports 33, security 23 (incl. closed sign-up), responsive 120/120
+  - the same 6 suites against the rebuilt Docker image: 156 checks
+  - integrity checks OK
+- **History:** the 11 locked months of the perf DB have identical fingerprints at the start and end of the step. All their history events date from seeding.

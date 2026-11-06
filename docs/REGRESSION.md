@@ -1,0 +1,180 @@
+# Full Regression & Requirement Traceability (Phase 6, step 7)
+
+This document records every approved requirement, the automated test that proves it, and the result of the final full regression run. All results were measured, not assumed.
+
+## 1. How to run the full regression
+
+```bash
+npm run typecheck && npm run lint
+npx vitest run                                   # unit + integration tests against PostgreSQL (TEST_DATABASE_URL)
+BASE_URL=http://localhost:3000 npm run e2e        # foundation, ledger, programmes, attendance, reports, security
+BASE_URL=http://localhost:3000 BASE_URL_NO_SIGNUP=http://localhost:3001 node e2e/security.e2e.cjs   # + closed sign-up checks
+BASE_URL=http://localhost:3000 npm run e2e:responsive   # 390 / 768 / 1024 / 1366 / 1920 px
+DATABASE_URL=… node scripts/check-integrity.mjs  # read-only data-integrity check
+```
+
+Requirements for the servers:
+
+- `BASE_URL` must allow sign-up, because every suite creates its own fresh account.
+- Sign-up is limited to 10 per hour per IP. The full E2E set uses about 8, so restart the server between repeated full runs.
+
+## 2. Result of the final run
+
+**Environment**
+- A fresh database, `office_ledger_regression`, created with `prisma migrate deploy` and used only for this run.
+- The production build (`next build` + `next start`).
+- The dev and production databases were not used.
+
+| Layer | Result |
+|---|---|
+| TypeScript (`tsc --noEmit`) | ✅ 0 errors |
+| ESLint | ✅ 0 problems |
+| Vitest (17 files) | ✅ 145 / 145 |
+| E2E foundation (Phase 1, newly added to the repo) | ✅ 25 checks |
+| E2E ledger (Phase 2) | ✅ 26 checks |
+| E2E programmes (Phase 3) | ✅ 22 checks |
+| E2E attendance (Phase 4) | ✅ 27 checks |
+| E2E reports (Phase 5) | ✅ 33 checks |
+| E2E security (step 2, incl. closed sign-up server) | ✅ 23 checks |
+| E2E responsive (step 6, 5 viewports, incl. 5,000-person dataset) | ✅ 120 / 120, no warnings |
+| Same 6 functional suites against the rebuilt **Docker production image** (isolated compose project, its own volume) | ✅ 156 checks, no console or server errors, integrity OK |
+| Integrity check on the regression DB after all suites | ✅ 13 / 13, 0 violations |
+| Console / page errors in every E2E suite | ✅ none |
+| `npm audit --omit=dev` | 1 known advisory (zod 3). Deferred by your decision, unchanged |
+
+## 3. Problems found by this regression and fixed
+
+| # | Problem | How it was found | Fix | Proof |
+|---|---|---|---|---|
+| R1 | The Phase 1 browser E2E existed only outside the repository. It had no assertions and a hard-coded port and user. | Inventory of the test suites | New `e2e/foundation.e2e.cjs` with 25 assertions, added to `npm run e2e` | 25/25 |
+| R2 | The dashboard ledger cards still said "উপস্থিতি ও রিপোর্ট পরবর্তী ধাপে যুক্ত হবে", a leftover Phase 1 placeholder, although attendance and reports exist. | Requirement matrix (§4) | Text removed | foundation E2E asserts the text is gone |
+| R3 | The approved requirement *Dashboard → Attendance Summary* (master prompt §4) was never implemented. | Requirement matrix | Read-only current-month summary per ledger: programmes, উপস্থিত (লেটসহ), লেট, ছুটি, অনুপস্থিত. It uses the same visibility as the session list and the same counting rule as the sheet and reports. No schema or business-logic change. | `tests/dashboard.test.ts`: 3 tests, mutation-checked (both injected bugs are caught). reports E2E: dashboard numbers equal the monthly report's summary cards. |
+| R4 | Monthly report: a note typed right after changing the list type or unit filter was lost. The notes editor unmounted while the report reloaded. | The responsive suite failed intermittently at 1366 px (2 of 9 runs). Reproduced deterministically: lost 5/6 times. | The notes editor stays mounted (notes depend only on the month) | 0/6 after the fix. Permanent regression check in reports E2E. |
+| R5 | A type error in the new dashboard test was not noticed by Vitest, which does not type-check. | `tsc` in the regression run | The dashboard takes only the fields it needs | `tsc` passes |
+
+Earlier wrong guesses, recorded for honesty:
+
+- R4 was first thought to be CPU load from a parallel Docker build. Re-running without load reproduced it, so that explanation was rejected.
+- A Docker build failure in this step came from the sandbox proxy port changing after a container restart. It was a sandbox-only build shim issue; the product's `Dockerfile` is unchanged.
+
+## 4. Requirement traceability matrix
+
+Sources:
+
+- **MP** = the original master prompt (section number).
+- **D1** = decisions approving the plan.
+- **P2–P5** = the extra conditions given at the start of each phase.
+- **P6** = Phase 6 decisions.
+
+Test notation:
+
+- **V:** a Vitest file > test.
+- **E:** an E2E suite: check.
+
+### Authentication, accounts, hierarchy (MP §3, Phase 1)
+
+| Requirement | Evidence |
+|---|---|
+| Login and Sign-up pages | E foundation: wizard, wrong password, login; V `api.test` auth endpoints |
+| Step 1: choose the level (শাখা/থানা/ওয়ার্ড/উপশাখা); the form changes with it | E foundation: "step 1 requires choosing a level"; V `auth.test` supports THANA / WARD / UPOSHAKHA as top level |
+| Dynamic sub-units with counts, names and "add more" at every level | E foundation: summary shows root + counts per level; V `auth.test` "creates account, full hierarchy, closure rows…" |
+| Structure management later: rename, add, add sub-units, remove | E foundation: add 2 wards, rename, delete empty, archive, restore; V `org.test` (9 tests) |
+| Removing a unit with workforce or attendance: warning and integrity validation, history kept | V `org.test` "blocks deletion when the subtree has workforce data and reports the impact", "archives a subtree without touching its historical data" |
+| Username, password, confirm password; the password is never stored in plain text | E foundation: mismatch rejected; V `auth.test` "uses argon2id and never stores plain text", "validates password rules and confirmation" |
+| Secure authentication and sessions | V `auth.test` (only the token hash is stored, expired/forged sessions rejected, lockout); V `api.test` (HttpOnly cookie, server-side logout, CSRF, rate limit); E foundation: session revoked after logout |
+| Every account's data is isolated | V `permission-matrix.test` "another account cannot reach any resource"; V isolation tests in org, members, programmes, attendance, reports and excel |
+| Duplicate username refused | E foundation: 409, case-insensitive; V `auth.test` |
+
+### Dashboard and navigation (MP §4–5)
+
+| Requirement | Evidence |
+|---|---|
+| শাখা/থানা: three ledgers; ওয়ার্ড/উপশাখা: only কর্মী | E foundation: শাখা sees 3; a ওয়ার্ড account sees only কর্মী, cannot open the সাথী ledger (404) and its API is refused; V `members.test` / `programmes.test` "ward scope … only the কর্মী ledger" |
+| Dashboard: organisation name, current month, total workforce, recent activity, quick actions | E foundation: dashboard checks |
+| Dashboard: attendance summary | **Fixed in this step (R3).** V `dashboard.test`; E reports: equals the monthly report |
+| Ledger sidebar: list, by-level list, programmes, attendance, monthly, multi-month | E responsive: navigation (all items reachable at every width) |
+| Bangla UI, font and Unicode | E reports: Bangla font embedded in the PDF, correct Unicode; Docker step 5: conjuncts checked visually |
+
+### Workforce (MP §6–7, P2)
+
+| Requirement | Evidence |
+|---|---|
+| List with serial, name, organisation, department, series, joining date, action | E ledger; E responsive: members (table and cards) |
+| Filters by level / unit, search, pagination | V `members.test` "filters by unit subtree, direct unit, level, status and searches"; E ledger: pagination, level filter, search |
+| Add form; the unit dropdown shows the user's level and below | E ledger: add dialog; V `members.test` creation |
+| Duplicate detection by name + unit or mobile, with an override (D1 §5) | V `members.test` "detects duplicates … allows an explicit override"; E ledger: duplicate by mobile |
+| Permanent unique ID that survives promotion (P2.1) | V `members.test` "promotes কর্মী → সাথী → সদস্য keeping one person, one code"; E ledger: same ID after promotion |
+| Full ledger-change history (P2.2) | V `members.test` promotion / reactivation; E ledger: history shows সাথী and সদস্য periods |
+| Effective-dated assignment history on transfer (P2.3, MP §12) | V `members.test` transfers (3 tests) |
+| Old months never change (P2.4) | V `members.test` history protection (3 tests); V `integrity.test` fingerprints; §5 below |
+| Excel template, export, import with preview (new / update / duplicate) and row + column errors (MP §7, P2.5–6) | V `excel.test` (9 tests); E ledger: preview classes, row + column errors, confirm blocked while errors remain |
+| Import never changes attendance or history (P2) | V `excel.test` "never changes attendance, joining dates or past months" |
+| Bulk add / edit / unit assignment (P2.7) | V `members.test` bulk operations; E ledger: bulk add, bulk edit, bulk transfer |
+| Account isolation and unit permission on every operation (P2.9, MP §15) | V `members.test` isolation (3 tests); V `permission-matrix.test`; V `security-scope.test` |
+| Desktop and mobile UI (P2.10, MP §16) | E responsive (5 viewports) |
+
+### Programmes (MP §8, P3)
+
+| Requirement | Evidence |
+|---|---|
+| Add, edit, active / inactive, archive; separate per ledger | V `programmes.test` catalogue (5 tests); E programmes |
+| Rename keeps history (P3) | V `programmes.test` "renaming keeps sessions, attendance and the session's original name" |
+| Several sessions per month with separate dates (D1 §3) | V `programmes.test` "allows the same programme several times a month" |
+| Archive instead of delete when used (P3) | V `programmes.test`; E programmes |
+| Year / Month / Programme selector, defaulting to the current month (MP §9) | V `programmes.test` "period selector defaults to the current year and month"; E programmes |
+| History lock; correction architecture present but dormant (P3) | V `programmes.test` history lock, four-eyes correction never unlocks without approval |
+
+### Attendance (MP §9, P4)
+
+| Requirement | Evidence |
+|---|---|
+| Sheet follows the paper layout; filters by থানা / ওয়ার্ড / উপশাখা / সকল | E attendance: PDF-style header, grouping, unit filter |
+| P / ছুটি / অনুপস্থিত / লেট; one status per person per session; saved to the DB | V `attendance.test` "records one status per person…"; V `org.test` duplicate attendance prevented by a DB constraint |
+| Correcting a status | Implemented as direct re-selection (pick another status at any time, or clear) instead of a separate edit mode, plus a per-cell change history. This was approved in Phase 4. V `attendance.test`; E attendance: "changing status replaces the previous one" |
+| Late = present and also shown separately; no double counting | V `attendance.test` "late counts as present and separately; totals always add up"; E attendance |
+| Unmarked shown separately (D1 §8) | V `reports.test` "unmarked vs N/A separate"; E attendance: all unmarked initially |
+| Summary cards per programme | E attendance |
+| Audit history of every change (P4) | V `attendance.test` "append-only, attributed history"; E attendance: cell history |
+| Concurrent updates lose nothing (P4) | V `attendance.test` concurrency (3 tests) |
+| Fast for hundreds of people (MP §16) | V `attendance.test` "marks 400 people in one request"; E attendance: click latency < 250 ms; performance report (4,200-person sheet: 305 ms) |
+| Joining date: shown from the joining month only (MP §12) | V `attendance.test` roster follows the joining date; V `reports.test` |
+
+### Reports (MP §10–13, P5)
+
+| Requirement | Evidence |
+|---|---|
+| Monthly report: rows = people, columns = programmes, with date and month | V `reports.test` monthly; E reports: programme names as headers, separate date row |
+| Multi-month report: each session identified by month and date | V `reports.test` multi-month; E reports: month headers |
+| PDF A4 landscape, legend, multi-page, Bangla rendered correctly | V `reports.test` PDF (2 tests); E reports; Docker step 5 visual check |
+| Excel export with formatting and filters | V `reports.test` Excel; E reports: AutoFilter, frozen header, 4 sheets |
+| Notes (কর্মসূচি / পরামর্শ / সিদ্ধান্ত): add / edit / delete, included in the PDF | V `reports.test` notes; E reports: add / edit / delete; **R4 regression** |
+| Preview before download | E reports; E responsive: report-preview |
+| Reports never change history (P5) | V `reports.test` "generating reports never changes historical data" |
+| Large PDFs refused safely (P6 decision) | V `pdf-limit.test`; Docker step 5 memory tests |
+
+### Security, integrity, operations (MP §14–15, P6)
+
+| Requirement | Evidence |
+|---|---|
+| Backend permission on every request; buttons hidden is not enough | V `permission-matrix.test`: a থানা admin and a foreign account make about 37 calls, all refused |
+| CSRF, SQL injection, tampered cookies, stored XSS | V `permission-matrix.test`; E security: XSS on 11 pages |
+| Password change and operator reset with audit (P6) | V `password.test` (8 tests); E security; Docker step 5 |
+| `ALLOW_SIGNUP` off by default (P6) | V `password.test`; E security (second server) |
+| DB constraints: no duplicate attendance, one active membership, hierarchy | V `integrity.test` inventory + 10 rejected direct writes; V `org.test` |
+| Integrity check tool | V `integrity.test`; run on the regression DB: OK |
+| Docker production image | Phase 6 step 5 report |
+| Responsive | Phase 6 step 6 report and E responsive |
+
+**Not covered by this step:**
+
+- Multiple users per account (শাখা / থানা / ওয়ার্ড Admin, D1 §2): the database architecture and scoping are in place and tested through scoped contexts, but creating such users is Phase 7 by your decision.
+- Deployment documentation, backup / restore and rollback are step 8.
+
+## 5. Historical data stays unchanged (evidence)
+
+- **Regression DB**, after every suite: the integrity check is OK. Its locked-month fingerprint machinery is itself tested in `integrity.test`.
+- **Perf DB** (12 months, 353k attendance; used by the benchmarks, the Docker test and the responsive tests):
+  - All 328,753 history events of the 11 locked months were written within the 43 seconds of seeding (10:10:34–10:11:17 UTC).
+  - All 35,137 later changes, from the benchmarks, are in the current month.
+  - No locked-month attendance row was updated after it was inserted.
+  - A fingerprint snapshot (`check-integrity --json`) was taken during this step and compared again at its end, after the responsive run and the Docker tests: all 11 locked months are identical (0 changed).

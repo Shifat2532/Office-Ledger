@@ -107,9 +107,11 @@ export function MonthlyView({ ledger }: { ledger: LedgerKey }) {
           </p>
           <Legend />
           <ReportMatrix ledger={ledger} data={data} groupLevel={group} />
-          <NotesEditor ledger={ledger} year={year} month={month} />
         </>
       )}
+      {/* Notes depend only on the month, not on the list type or unit filter: keep the editor
+          mounted while the report reloads so text being typed is never lost. */}
+      {year > 0 && month > 0 && <NotesEditor ledger={ledger} year={year} month={month} />}
     </div>
   );
 }

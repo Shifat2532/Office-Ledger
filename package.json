@@ -18,7 +18,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
     "postinstall": "prisma generate",
-    "e2e": "node e2e/ledger.e2e.cjs && node e2e/programmes.e2e.cjs && node e2e/attendance.e2e.cjs && node e2e/reports.e2e.cjs && node e2e/security.e2e.cjs",
+    "e2e": "node e2e/foundation.e2e.cjs && node e2e/ledger.e2e.cjs && node e2e/programmes.e2e.cjs && node e2e/attendance.e2e.cjs && node e2e/reports.e2e.cjs && node e2e/security.e2e.cjs",
     "e2e:responsive": "node e2e/responsive.e2e.cjs",
     "reset-password": "node scripts/reset-password.mjs",
     "check-integrity": "node scripts/check-integrity.mjs"

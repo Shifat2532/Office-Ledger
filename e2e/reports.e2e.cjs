@@ -58,6 +58,14 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   assert(dates.length === 2 && dates.every((d) => /^[০-৯]{2}\/[০-৯]{2}$/.test(d)), 'separate programme date row');
   const card = async (l) => (await p.locator(`[data-label="${l}"]`).textContent());
   log('summary present/late/unmarked:', await card('উপস্থিত (লেটসহ)'), await card('লেট'), await card('এখনো নেওয়া হয়নি'));
+  // Dashboard shows the same current-month numbers as the monthly report.
+  const rep = { present: await card('উপস্থিত (লেটসহ)'), late: await card('লেট'), leave: await card('ছুটি'), absent: await card('ছুটি ছাড়া অনুপস্থিত') };
+  await p.goto(base + '/dashboard');
+  const sathi = p.locator('a[href="/ledger/sathi/members"] [data-testid=month-attendance]');
+  const dv = async (l) => (await sathi.locator(`[data-label="${l}"] dd`).textContent());
+  const dash = { present: await dv('উপস্থিত (লেটসহ)'), late: await dv('লেট'), leave: await dv('ছুটি'), absent: await dv('অনুপস্থিত') };
+  assert(JSON.stringify(dash) === JSON.stringify(rep), `dashboard attendance summary matches the monthly report ${JSON.stringify(dash)}`);
+  await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
   assert((await p.locator('[data-testid=report-meta]').textContent()).includes('প্রযোজ্য নয়'), 'not-applicable count shown separately from unmarked');
 
   // notes: add / edit / delete
@@ -79,6 +87,23 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   await p.click('[data-testid=notes-PORAMORSHO] button[aria-label="পরামর্শসমূহ 2 মুছুন"]');
   await p.waitForSelector('[data-testid=notes-PORAMORSHO] li:has-text("মুছে ফেলার জন্য")', { state: 'detached' });
   log('ok notes add / edit / delete');
+
+  // Regression: a note typed right after changing the list type must not be lost while the
+  // report reloads (the editor used to unmount and remount). The report API is slowed down.
+  await p.route(/\/reports\/monthly\?/, async (r) => { await new Promise((x) => setTimeout(x, 600)); await r.continue().catch(() => {}); });
+  await p.selectOption('select[aria-label="তালিকার ধরন"]', 'THANA');
+  const raceText = 'ফিল্টার বদলের সময় লেখা নোট';
+  await p.fill('[data-testid=notes-PORAMORSHO] input[aria-label^="নতুন"]', raceText);
+  await p.waitForSelector('td:has-text("উত্তর থানা")');
+  await p.click('[data-testid=notes-PORAMORSHO] button[aria-label$="যুক্ত করুন"]');
+  await p.waitForSelector(`[data-testid=notes-PORAMORSHO] li:has-text("${raceText}")`, { timeout: 10_000 });
+  await p.unroute(/\/reports\/monthly\?/);
+  log('ok note typed during a report reload is kept and saved');
+  p.once('dialog', (d) => d.accept());
+  await p.click(`[data-testid=notes-PORAMORSHO] li:has-text("${raceText}") button[aria-label$="মুছুন"]`);
+  await p.waitForSelector(`[data-testid=notes-PORAMORSHO] li:has-text("${raceText}")`, { state: 'detached' });
+  await p.selectOption('select[aria-label="তালিকার ধরন"]', '');
+  await p.waitForSelector('[data-testid=matrix]');
 
   // filters
   await p.selectOption('select[aria-label="তালিকার ধরন"]', 'THANA');

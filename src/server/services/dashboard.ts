@@ -1,5 +1,8 @@
 import { db } from "../db";
 import type { AuthContext } from "../auth/session";
+import { ledgersForLevel } from "@/lib/org-levels";
+import { toDate, todayISO } from "@/lib/dates";
+import { monthRange } from "./sessions";
 
 const ACTION_LABEL: Record<string, string> = {
   "account.create": "অ্যাকাউন্ট তৈরি হয়েছে",
@@ -41,7 +44,10 @@ const ACTION_LABEL: Record<string, string> = {
   "note.delete": "রিপোর্টের নোট মুছে ফেলা",
 };
 
-export async function getDashboard(ctx: AuthContext) {
+/** The parts of the session the dashboard needs (lets tests pass a scoped context). */
+type DashboardCtx = Pick<AuthContext, "accountId" | "userId" | "role" | "scopeOrgUnitId" | "scopeLevel">;
+
+export async function getDashboard(ctx: DashboardCtx) {
   const inScope = { accountId: ctx.accountId, ancestorLinks: { some: { ancestorId: ctx.scopeOrgUnitId } } };
   const [byLevel, byLedger, logs] = await Promise.all([
     db.orgUnit.groupBy({ by: ["level"], where: { ...inScope, archivedAt: null }, _count: true }),
@@ -65,6 +71,7 @@ export async function getDashboard(ctx: AuthContext) {
     }),
   ]);
   return {
+    attendance: await monthAttendance(ctx, inScope),
     units: Object.fromEntries(byLevel.map((r) => [r.level, r._count])) as Record<string, number>,
     workforce: Object.fromEntries(byLedger.map((r) => [r.ledgerType, r._count])) as Record<string, number>,
     activity: logs.map((l) => ({
@@ -74,6 +81,38 @@ export async function getDashboard(ctx: AuthContext) {
       at: l.createdAt.toISOString(),
     })),
   };
+}
+
+export type MonthAttendance = { sessions: number; present: number; late: number; leave: number; absent: number };
+
+/**
+ * Current-month attendance per ledger, read-only. Uses the same visibility as the
+ * session list (sessions of the caller's subtree and of the units above it) and the
+ * same counting rule as the sheet and reports: লেট is part of উপস্থিত and also shown
+ * on its own. Only people inside the caller's scope are counted (attendance unit snapshot).
+ */
+async function monthAttendance(ctx: DashboardCtx, inScope: object): Promise<Record<string, MonthAttendance>> {
+  const [y, m] = todayISO().split("-").map(Number) as [number, number];
+  const { from, to } = monthRange(y, m);
+  const ancestors = (await db.orgUnitClosure.findMany({ where: { descendantId: ctx.scopeOrgUnitId, depth: { gt: 0 } }, select: { ancestorId: true } })).map((a) => a.ancestorId);
+  const out: Record<string, MonthAttendance> = {};
+  await Promise.all(
+    ledgersForLevel(ctx.scopeLevel).map(async (ledger) => {
+      const sessionWhere = {
+        accountId: ctx.accountId,
+        ledgerType: ledger,
+        heldOn: { gte: toDate(from), lte: toDate(to) },
+        OR: [{ orgUnit: inScope }, { orgUnitId: { in: ancestors } }],
+      };
+      const [sessions, byStatus] = await Promise.all([
+        db.programmeSession.count({ where: sessionWhere }),
+        db.attendance.groupBy({ by: ["status"], where: { session: sessionWhere, orgUnit: inScope }, _count: true }),
+      ]);
+      const n = (s: string) => byStatus.find((r) => r.status === s)?._count ?? 0;
+      out[ledger] = { sessions, present: n("PRESENT") + n("LATE"), late: n("LATE"), leave: n("LEAVE"), absent: n("ABSENT") };
+    }),
+  );
+  return out;
 }
 
 function describe(action: string, after: unknown, before: unknown): string | null {

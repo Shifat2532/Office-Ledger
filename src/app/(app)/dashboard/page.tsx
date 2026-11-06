@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarDays, Clock, Network, Users } from "lucide-react";
 import { requirePageAuth } from "@/server/auth/page-auth";
-import { getDashboard } from "@/server/services/dashboard";
+import { getDashboard, type MonthAttendance } from "@/server/services/dashboard";
 import { bnMonthYear, toBnDigits } from "@/lib/bn";
 import { LEDGER_LABEL, LEDGER_SLUG, LEVEL_LABEL, ledgersForLevel, levelsFrom } from "@/lib/org-levels";
 
@@ -35,7 +35,7 @@ export default async function DashboardPage() {
       </div>
 
       <section>
-        <h2 className="mb-3 text-base font-semibold text-slate-800">লেজার মডিউল</h2>
+        <h2 className="mb-3 text-base font-semibold text-slate-800">লেজার মডিউল ও উপস্থিতির সারসংক্ষেপ ({bnMonthYear(new Date())})</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {ledgers.map((l) => (
             <Link
@@ -45,7 +45,7 @@ export default async function DashboardPage() {
             >
               <p className="text-lg font-semibold text-slate-900">{LEDGER_LABEL[l]} লেজার</p>
               <p className="mt-1 text-sm text-slate-500">{toBnDigits(data.workforce[l] ?? 0)} জন সক্রিয়</p>
-              <p className="mt-4 text-xs text-slate-400">উপস্থিতি ও রিপোর্ট পরবর্তী ধাপে যুক্ত হবে</p>
+              <AttendanceSummary a={data.attendance[l]} />
             </Link>
           ))}
         </div>
@@ -91,6 +91,29 @@ export default async function DashboardPage() {
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+function AttendanceSummary({ a }: { a?: MonthAttendance }) {
+  if (!a || a.sessions === 0) return <p className="mt-4 text-xs text-slate-500" data-testid="month-attendance">এ মাসে এখনো কোনো প্রোগ্রাম হয়নি</p>;
+  const items: [string, number, string][] = [
+    ["উপস্থিত (লেটসহ)", a.present, "text-emerald-700"],
+    ["লেট", a.late, "text-amber-700"],
+    ["ছুটি", a.leave, "text-sky-700"],
+    ["অনুপস্থিত", a.absent, "text-rose-700"],
+  ];
+  return (
+    <div className="mt-4 border-t border-slate-100 pt-3" data-testid="month-attendance">
+      <p className="text-xs text-slate-500">এ মাসে প্রোগ্রাম {toBnDigits(a.sessions)}টি</p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        {items.map(([label, n, tone]) => (
+          <div key={label} className="flex justify-between gap-2" data-label={label}>
+            <dt className="text-slate-500">{label}</dt>
+            <dd className={`font-semibold ${tone}`}>{toBnDigits(n)}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
