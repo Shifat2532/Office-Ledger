@@ -9,6 +9,7 @@ if (existsSync(".env")) {
 }
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.APP_ORIGIN = "http://localhost:3000";
+process.env.ALLOW_SIGNUP = "true"; // individual tests switch it off
 
 beforeEach(async () => {
   const { db } = await import("@/server/db");

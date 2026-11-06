@@ -551,5 +551,6 @@ export async function cancelImport(ctx: LedgerCtx, batchId: string) {
     data: { status: "CANCELLED" },
   });
   if (!r.count) throw new AppError("NOT_FOUND", "Import পাওয়া যায়নি");
+  await audit(db, ctx, "import.cancel", "import_batch", batchId);
   return { cancelled: true };
 }

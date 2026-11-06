@@ -89,9 +89,12 @@ export async function resolveSession(token: string | undefined | null): Promise<
   };
 }
 
+/** Deletes the session; returns its user (if it existed) for audit logging. */
 export async function revokeSession(token: string | undefined | null) {
-  if (!token) return;
+  if (!token || token.length > 200) return null;
+  const s = await db.authSession.findUnique({ where: { id: hashToken(token) }, select: { user: { select: { id: true, accountId: true } } } });
   await db.authSession.deleteMany({ where: { id: hashToken(token) } });
+  return s?.user ?? null;
 }
 
 export async function revokeAllSessions(userId: string) {

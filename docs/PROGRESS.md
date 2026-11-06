@@ -139,3 +139,25 @@
 **Tested**: 116 Vitest tests, 11 of them new. They cover the engine, joining date and transfers, unmarked vs N/A, filters, isolation, notes CRUD and scope, HTML escaping, a real PDF (page size, fonts, text), the wide multi-month PDF, Excel structure, the guarantee that history is unchanged after generating every format, and parameter validation. The browser E2E `e2e/reports.e2e.cjs` passes on desktop and mobile, and all four E2E suites were re-run.
 
 **Fixed along the way**: download links used an empty `download` attribute and non-ASCII file names. Chromium saved those files as "download"; names are now ASCII and meaningful.
+
+## Phase 6: Production Readiness & Final Audit
+
+### Step 1: Phase 5 verification ✅
+Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with no diff and a clean tree.
+
+### Step 2: Security audit & fixes ✅
+- **S1:** duplicate warnings mask people outside the caller's scope. This applies to manual add, bulk add and the Excel import preview.
+- **S2:** report programme filter limited to programmes the caller may use.
+- **S3:** audit entries added for `import.cancel` and `auth.logout`.
+- **S4:** app-wide CSP (no eval in production), COOP. `X-Powered-By` stays hidden.
+- **Password:**
+  - Self-service change: requires the current password, is rate-limited, signs out other sessions and is audited.
+  - Operator reset CLI `scripts/reset-password.mjs`: works only in an interactive terminal with DB credentials, needs the username retyped, uses Argon2id, clears lockout, signs out all sessions and is audited.
+- **`ALLOW_SIGNUP`:** sign-up is off unless the value is exactly `"true"` (the API, the page and the login link all respect it). Defaults to `false` in `.env.example`, `.env.docker.example` and docker compose.
+- **Dependencies:** compatible fixes applied, plus `overrides` for transitive `postcss` 8.5.32, `uuid` 11, `deepmerge-ts` 8.
+  - The only production advisory left is zod (no v3 fix; per your decision v4 is deferred). It is mitigated by the 2 MB body limit and capped array sizes.
+  - Remaining dev-only advisories (vitest/tinypool, typescript-eslint/minimatch) need major upgrades and are not part of the production image.
+- **Verification:**
+  - New permission-matrix test over HTTP with real cookies. A thana admin and another account each try about 37 calls on foreign resources, and every one is refused (403/404). List endpoints, the sheet, reports, notes and the Excel export contain only own data. Every mutating route rejects 3 kinds of bad Origin, even with a valid cookie. SQL metacharacters are treated as data. Tampered cookies get 401. Database snapshots are unchanged after every attack.
+  - New `e2e/security.e2e.cjs`: stored XSS payloads in unit, member, programme, session title and note never execute on 11 pages or in the history dialog, and are shown literally. The preview iframe is fully sandboxed. Password-change UI works end-to-end. With `ALLOW_SIGNUP` off, the link, wizard and API are closed.
+  - Regression: 135 Vitest tests and all 5 E2E suites pass with the new CSP, with no console errors.

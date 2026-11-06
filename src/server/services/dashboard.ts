@@ -33,6 +33,10 @@ const ACTION_LABEL: Record<string, string> = {
   "session.delete": "সেশন মুছে ফেলা",
   "attendance.save": "উপস্থিতি গ্রহণ",
   "note.create": "রিপোর্টে নোট যুক্ত",
+  "auth.password_change": "পাসওয়ার্ড পরিবর্তন",
+  "auth.password_change_failed": "পাসওয়ার্ড পরিবর্তনের ব্যর্থ চেষ্টা",
+  "auth.password_reset_by_operator": "সার্ভার অপারেটর পাসওয়ার্ড রিসেট করেছেন",
+  "import.cancel": "Excel Import বাতিল",
   "note.update": "রিপোর্টের নোট সংশোধন",
   "note.delete": "রিপোর্টের নোট মুছে ফেলা",
 };
@@ -53,7 +57,7 @@ export async function getDashboard(ctx: AuthContext) {
     db.auditLog.findMany({
       where: {
         accountId: ctx.accountId,
-        action: { notIn: ["auth.login", "member.export", "import.preview", "programme.reorder", "report.export"] },
+        action: { notIn: ["auth.login", "member.export", "import.preview", "programme.reorder", "report.export", "auth.logout"] },
         ...(ctx.role === "ACCOUNT_OWNER" ? {} : { userId: ctx.userId }),
       },
       orderBy: { createdAt: "desc" },

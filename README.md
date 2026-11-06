@@ -67,6 +67,7 @@ BASE_URL=http://localhost:3000 npm run e2e   # runs every e2e/*.e2e.cjs suite
 | `SESSION_TTL_DAYS` | Session lifetime (default 7) |
 | `COOKIE_SECURE` | `true` behind HTTPS (production) |
 | `APP_ORIGIN` | Public origin, e.g. `https://ledger.example.org` (CSRF origin check) |
+| `ALLOW_SIGNUP` | `true` enables public sign-up. **Default: disabled.** Enable only to create the first account. |
 | `CHROMIUM_PATH` | Optional Chromium binary for PDF reports (the Docker image ships one) |
 
 ## Deployment (VPS with Docker Compose)
@@ -95,6 +96,16 @@ New migrations are applied automatically.
 
 **Backups:** run
 `docker compose exec db pg_dump -U ledger office_ledger | gzip > backup-$(date +%F).sql.gz`.
+
+## Forgotten password (server operator)
+
+```bash
+docker compose --env-file .env.docker exec -it app node scripts/reset-password.mjs <username>             # prompts twice
+docker compose --env-file .env.docker exec -it app node scripts/reset-password.mjs <username> --generate  # prints a temporary password once
+```
+
+The command asks you to retype the username. It signs the user out everywhere and is
+recorded in the audit log. Users can change their own password under **অ্যাকাউন্ট সেটিংস**.
 
 ## Security notes
 

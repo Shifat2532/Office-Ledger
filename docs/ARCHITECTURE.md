@@ -127,8 +127,24 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   session, never from the request. `getUnitInScope()` loads a unit only if it is in
   the caller's account **and** under the caller's scope unit (closure join). Other
   ids return 404, so a caller can't tell whether another tenant's unit exists.
-* **Headers**: `X-Frame-Options: DENY`, `nosniff`, strict referrer, permissions policy.
-* **Audit log**: account creation, logins/failed logins/lockouts, every structure
+* **Headers**: a strict Content-Security-Policy (same-origin only, no `eval` in
+  production, `object-src 'none'`, `frame-ancestors 'self'`), `X-Frame-Options: SAMEORIGIN`
+  (the app frames its own report preview), `nosniff`, `Cross-Origin-Opener-Policy`, a strict
+  referrer policy and a permissions policy. The report-preview document has its own CSP
+  (no scripts at all) and is shown in a fully sandboxed iframe. HSTS is set by the TLS
+  reverse proxy.
+* **Passwords:** users can change their own password (current password required,
+  rate-limited). Other sessions are signed out and the change is audited. A forgotten
+  password is reset by a server operator with `scripts/reset-password.mjs`, run inside the
+  app container. Shell access to the server is the authorisation. The script hashes
+  with the same Argon2id parameters, clears lockouts, signs the user out everywhere and
+  writes an audit entry (operator OS user and host, never the password).
+* **Sign-up:** public account creation is enabled only when `ALLOW_SIGNUP=true`. It is
+  off by default, including in docker compose.
+* **Out-of-scope data:** duplicate warnings never reveal people outside the caller's
+  scope (they show "আপনার সীমার বাইরের একজন"). Report programme filters accept only
+  programmes the caller may use.
+* **Audit log**: account creation, logins, logouts, failed logins and lockouts, password changes and resets, every structure
   change, every workforce change (with before/after), Excel exports and imports.
 * **Ledger access**: শাখা/থানা scopes may use all three ledgers; ওয়ার্ড/উপশাখা only কর্মী.
   This is enforced in the backend for every list, mutation, import and export.

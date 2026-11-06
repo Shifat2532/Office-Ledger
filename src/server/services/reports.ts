@@ -6,6 +6,7 @@ import { parse } from "../validate";
 import { assertLedgerAllowed, type LedgerCtx } from "./scope";
 import { loadUnitTree } from "./unit-tree";
 import { isLockedDate } from "./history-policy";
+import { programmeVisibility } from "./programmes";
 import { monthRange } from "./sessions";
 import { collator, countStatuses, loadMemberships, unitOn, unitsDTO, type Counts } from "./attendance";
 import { toDate, toISODate, todayISO } from "@/lib/dates";
@@ -84,7 +85,8 @@ export async function buildMatrix(
   let programmeFilter: Matrix["programmeFilter"] = null;
   if (opts.programmeId) {
     const p = await db.programme.findFirst({ where: { id: opts.programmeId, accountId: ctx.accountId, ledgerType: ledger } });
-    if (!p) throw new AppError("NOT_FOUND", "প্রোগ্রাম পাওয়া যায়নি");
+    // Only programmes the caller may use (own subtree or ancestors) can be filtered on.
+    if (!p || !(await programmeVisibility(db, ctx)).use.has(p.orgUnitId)) throw new AppError("NOT_FOUND", "প্রোগ্রাম পাওয়া যায়নি");
     programmeFilter = { id: p.id, name: p.name };
   }
 

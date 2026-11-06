@@ -168,6 +168,23 @@ export async function findDuplicates(
       if (p.mobileNormalized && person.mobileNormalized === p.mobileNormalized) reasons.push("MOBILE");
       if (person.nameNormalized === p.nameNormalized && unitId === p.unitId) reasons.push("NAME_UNIT");
       if (!reasons.length) continue;
+      const inScope = !!unitId && tree.byId.has(unitId);
+      if (!inScope) {
+        // The match is outside the caller's organisational scope: warn without
+        // revealing that person's identity or contact details.
+        out.push({
+          personId: `outside-${out.length}`,
+          memberId: null,
+          code: "—",
+          name: "আপনার সীমার বাইরের একজন",
+          mobile: null,
+          ledgerType: null,
+          status: null,
+          unitPath: "(আপনার সীমার বাইরে)",
+          reasons,
+        });
+        continue;
+      }
       out.push({
         personId: person.id,
         memberId: latest?.id ?? null,
@@ -176,7 +193,7 @@ export async function findDuplicates(
         mobile: person.mobile,
         ledgerType: latest?.ledgerType ?? null,
         status: latest?.status ?? null,
-        unitPath: unitId ? (tree.byId.get(unitId)?.path ?? "(আপনার সীমার বাইরে)") : null,
+        unitPath: tree.byId.get(unitId)!.path,
         reasons,
       });
     }

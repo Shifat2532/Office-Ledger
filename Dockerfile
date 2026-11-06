@@ -37,6 +37,8 @@ RUN npx -y playwright-core@1.63.0 install --with-deps chromium-headless-shell \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=app:app /app/.next/standalone ./
 COPY --from=builder --chown=app:app /app/.next/static ./.next/static
+# Operator tools (password reset) — run with: docker compose exec -it app node scripts/reset-password.mjs <user>
+COPY --from=builder --chown=app:app /app/scripts ./scripts
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
