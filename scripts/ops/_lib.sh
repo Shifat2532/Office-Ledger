@@ -49,6 +49,8 @@ record_version() {
 tag_current() {
   docker tag "office-ledger:$1" office-ledger:current
   docker tag "office-ledger-migrate:$1" office-ledger-migrate:current
+  # off-site backup tools (age + rclone); absent for versions built before it existed
+  if docker image inspect "office-ledger-ops:$1" >/dev/null 2>&1; then docker tag "office-ledger-ops:$1" office-ledger-ops:current; fi
 }
 
 # The code directory is usually owned by a deploy user while these scripts run as root;

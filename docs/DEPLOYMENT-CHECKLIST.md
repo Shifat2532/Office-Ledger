@@ -40,13 +40,19 @@
 - [ ] App সত্যিই `ledger_app` হিসেবে সংযুক্ত: `sudo docker compose --env-file .env.docker exec db psql -U ledger -d office_ledger -Atc "select distinct usename from pg_stat_activity where datname = current_database()"` → `ledger` (এই psql নিজে) ও `ledger_app` (app) (`docs/DB-ROLES.md`)
 - [ ] ব্রাউজারে লগইন, একটি সেশনে উপস্থিতি, মাসিক রিপোর্ট, PDF ও Excel download কাজ করে
 - [ ] মোবাইলে একবার লগইন করে দেখা
+- [ ] **`sudo scripts/ops/verify-production.sh` → `RESULT: OK`** (§১০)
 
 ## F. Backup ও পুনরুদ্ধার
 - [ ] `/etc/cron.d/office-ledger` ও `/etc/logrotate.d/office-ledger` বসানো (§১১)
 - [ ] একবার হাতে backup: `docker compose … run --rm --no-deps backup` → `ok …dump` (§১১)
 - [ ] `restore-verify.sh <সর্বশেষ dump>` → "✔ … restorable and consistent" (§১২)
 - [ ] পরদিন `/var/log/office-ledger/backup.log`-এ রাতের backup সফল দেখা গেছে (§১১)
-- [ ] Off-site, encrypted copy-র ব্যবস্থা; key আলাদা জায়গায় (§১১)
+- [ ] age key জোড়া **নিজের কম্পিউটারে** বানানো; private key password manager-এ আর ছাপা কপি নিরাপদ জায়গায়; VPS-এ শুধু public key (§১১ক ধাপ ১)
+- [ ] Off-site storage: মোছার অধিকারহীন key, versioning বা lifecycle নিয়ম; `/etc/office-ledger` (700) আর `rclone.conf` (600) (§১১ক ধাপ ২–৩)
+- [ ] `.env.docker`-এ `OFFSITE_REMOTE`, `BACKUP_AGE_RECIPIENT`, `BACKUP_PING_URL`; `check-env.sh` OK (§১১ক ধাপ ৪)
+- [ ] `docker compose … run --rm offsite` → "encrypted, uploaded, verified"; `offsite-status.sh` → "current" (§১১ক ধাপ ৫)
+- [ ] **প্রথম restore drill সফল:** `offsite-restore-drill.sh --identity …` → "can be recovered with this key"; তারপর key VPS থেকে `shred` (§১১ক ধাপ ৬)
+- [ ] Ping সেবায় (যেমন healthchecks.io) দৈনিক check আর email সতর্কতা চালু
 - [ ] Backup-এ ব্যক্তিগত তথ্য আছে: কারা backup দেখতে পারে, সেটা সীমিত করা
 
 ## G. পর্যবেক্ষণ ও প্রক্রিয়া

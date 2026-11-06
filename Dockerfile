@@ -21,7 +21,16 @@ FROM deps AS migrate
 WORKDIR /app
 CMD ["npx", "prisma", "migrate", "deploy"]
 
-# ---------- runtime ----------
+# ---------- ops (encrypted off-site backups; docker compose service "offsite") ----------
+# age (public-key encryption) + rclone (S3 / B2 / SFTP / … uploads), from Debian's own
+# packages so they receive Debian security updates. Holds no secrets: the rclone config
+# and backups are mounted at run time; only the age PUBLIC key is ever on the server.
+FROM debian:bookworm-slim AS ops
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends age rclone ca-certificates curl \
+  && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# ---------- runtime (keep last: the default build target) ----------
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 RUN apt-get update \

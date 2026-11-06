@@ -101,6 +101,29 @@ if [ -z "$bd" ]; then warn "BACKUP_DIR not set — backups go to ./backups next 
 elif [[ "$bd" != /* ]]; then warn "BACKUP_DIR '$bd' is relative — prefer an absolute path outside the code directory"
 else ok "BACKUP_DIR $bd"; fi
 
+# Encrypted off-site backups (docs/DEPLOYMENT.md §11ক).
+remote="$(get OFFSITE_REMOTE)"; recip="$(get BACKUP_AGE_RECIPIENT)"; cdir="$(get OFFSITE_CONFIG_DIR)"; cdir="${cdir:-/etc/office-ledger}"; rconf="$cdir/rclone.conf"
+if [ -z "$remote" ] && [ -z "$recip" ]; then
+  warn "off-site backup not configured (OFFSITE_REMOTE, BACKUP_AGE_RECIPIENT) — backups exist only on this server"
+else
+  if [[ "$recip" == *AGE-SECRET-KEY* ]]; then err "BACKUP_AGE_RECIPIENT contains a PRIVATE key — put only the public key (age1…) here and remove the private key from this server"
+  else
+    bad=0
+    for r in ${recip//,/ }; do [[ "$r" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || { err "BACKUP_AGE_RECIPIENT: not an age public key: '${r:0:20}…'"; bad=1; }; done
+    [ -z "$recip" ] && { err "BACKUP_AGE_RECIPIENT is empty (age public key, age1…)"; bad=1; }
+    [ "$bad" = 0 ] && ok "BACKUP_AGE_RECIPIENT: $(echo "${recip//,/ }" | wc -w) age public key(s)"
+  fi
+  if [[ "$remote" == *CHANGE_ME* ]]; then err "OFFSITE_REMOTE is still the template placeholder"
+  elif [[ "$remote" =~ ^[A-Za-z0-9_-]+:.+ ]]; then ok "OFFSITE_REMOTE $remote"
+  else err "OFFSITE_REMOTE must look like <rclone-remote>:<bucket/path> (now: '$remote')"; fi
+  if [ -d "$cdir" ]; then dp="$(stat -c %a "$cdir" 2>/dev/null || stat -f %Lp "$cdir")"; [ "${dp: -2}" = "00" ] || err "$cdir has permissions $dp — run: chmod 700 $cdir"; fi
+  if [ ! -f "$rconf" ]; then err "rclone config $rconf not found (OFFSITE_CONFIG_DIR)"
+  else
+    rp="$(stat -c %a "$rconf" 2>/dev/null || stat -f %Lp "$rconf")"
+    [ "${rp: -2}" = "00" ] && ok "rclone config $rconf ($rp)" || err "rclone config $rconf has permissions $rp — run: chmod 600 $rconf"
+  fi
+fi
+
 # Things that must not be in the production env file.
 for k in DATABASE_URL TEST_DATABASE_URL; do
   [ -n "$(get "$k")" ] && warn "$k is set but ignored — docker compose builds the database URL from POSTGRES_*"

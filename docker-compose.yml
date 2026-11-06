@@ -66,6 +66,27 @@ services:
     entrypoint: ["sh", "/ops/pg-backup.sh"]
     command: ["scheduled"]
 
+  # Encrypted off-site copy of the local backups (age public key + rclone). No database
+  # access. docs/DEPLOYMENT.md §11ক. Cron: … run --rm offsite (after the backup).
+  offsite:
+    image: office-ledger-ops:${APP_VERSION:-current}
+    build: { context: ., target: ops }
+    profiles: ["tools"]
+    restart: "no"
+    logging: *logging
+    entrypoint: ["sh", "/ops/offsite-backup.sh"]
+    environment:
+      OFFSITE_REMOTE: ${OFFSITE_REMOTE:-}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      OFFSITE_PRUNE_DAYS: ${OFFSITE_PRUNE_DAYS:-}
+      OFFSITE_MAX_AGE_HOURS: ${OFFSITE_MAX_AGE_HOURS:-26}
+    volumes:
+      - ./scripts/ops:/ops:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      # rclone.conf (+ SFTP key / known_hosts if used): outside the code, root-only (700/600).
+      - ${OFFSITE_CONFIG_DIR:-/etc/office-ledger}:/config:ro
+
   # (Re)applies the ledger_app role and its privileges after every migration (as owner).
   db-roles:
     image: postgres:16-alpine

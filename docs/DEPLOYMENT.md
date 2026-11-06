@@ -248,6 +248,20 @@ sudo docker compose --env-file .env.docker exec app node scripts/check-integrity
 
 বাইরের অন্য কোনো কম্পিউটার থেকে `nc -zv VPS_IP 3000` আর `nc -zv VPS_IP 5432` চালালে দুটোই ব্যর্থ হওয়া উচিত।
 
+**সবকিছু একসঙ্গে যাচাই (read-only, কিছু বদলায় না):**
+
+```bash
+sudo scripts/ops/verify-production.sh
+```
+
+যা দেখে:
+- **Server:** OS, Docker/Compose, swap, ডিস্ক, NTP, স্বয়ংক্রিয় আপডেট, SSH-এর নিয়ম, ufw।
+- **App:** খোলা port, container-এর health, app `ledger_app` হিসেবে চলছে কি না, integrity।
+- **বাইরে থেকে:** আসল domain-এ HTTPS ও certificate, HSTS ও CSP, redirect, signup বন্ধ।
+- **Backup:** cron, local backup আর **encrypted off-site backup**।
+
+`RESULT: OK` না আসা পর্যন্ত production-এ যাবেন না। মাসে একবার আবার চালান।
+
 ## ১১. Backup — স্বয়ংক্রিয়, যাচাই করা, retention-সহ
 
 **কোথায়:** `BACKUP_DIR` (`/var/backups/office-ledger`, mode 700)। ফাইলের নাম `<db>-<class>-<UTC time>.dump`, সঙ্গে `.sha256`, দুটোই mode 600।
@@ -282,10 +296,136 @@ Cron ফাইল দুটো কাজ করে:
 
 > `--no-deps` জরুরি। এতে backup শুধু চালু database-এ সংযোগ করে, compose-এর অন্য কিছু বদলায় না। Staging-এ দেখা গেছে, এটা ছাড়া compose config বদলে থাকলে cron চুপচাপ database container নতুন করে বানিয়ে ফেলত।
 
-**নিরাপদ storage, আরও এক ধাপ (প্রস্তাবিত, sandbox-এ পরীক্ষিত নয়):**
-- একই VPS-এ রাখা backup VPS হারালে হারিয়ে যায়। রোজ একটা কপি **অন্য জায়গায়** পাঠান: অন্য server, অথবা S3-ধরনের storage (`rclone`, `restic`)।
-- বাইরে পাঠানোর আগে encrypt করুন, যেমন `age` বা `gpg --symmetric` দিয়ে। Key আলাদা জায়গায় রাখুন।
-- Backup-এ সব সদস্যের নাম, মোবাইল নম্বর আর উপস্থিতির তথ্য থাকে। এগুলো সংবেদনশীল ব্যক্তিগত তথ্য।
+> **একই VPS-এ রাখা backup VPS হারালে হারিয়ে যায়।** তাই §১১ক-এর encrypted off-site কপি **বাধ্যতামূলক** ধরুন। `verify-production.sh` এটা না থাকলে FAIL দেখায়।
+
+## ১১ক. Encrypted off-site backup
+
+**কাঠামো:**
+- রোজ রাতে local backup-এর পরে প্রতিটি নতুন dump **`age` দিয়ে public-key encryption** হয়। তারপর **`rclone`** দিয়ে অন্য জায়গায় (S3, Backblaze B2, Wasabi, বা অন্য server-এ SFTP) পাঠানো হয়।
+- **Upload-এর পরে পুরো ফাইল আবার নামিয়ে hash মেলানো হয়।**
+
+**যা নিশ্চিত হয়:**
+- **VPS-এ থাকে শুধু public key।** Private key থাকে আপনার কাছে, offline। তাই VPS hack হলেও off-site backup কেউ পড়তে পারবে না। (Backup-এ সব সদস্যের নাম, মোবাইল নম্বর আর উপস্থিতির তথ্য আছে।)
+- **age-এর encryption authenticated।** Storage-এর নিয়ন্ত্রণ যার হাতে, সে ফাইল বদলে checksum নতুন করে বানালেও decrypt ব্যর্থ হয় (staging-এ পরীক্ষিত)।
+- **VPS-এর storage key-এ মোছার অধিকার না দিলে** কেউ VPS দখল করেও off-site কপি মুছতে পারবে না। পুরোনো কপি মোছার কাজ storage-এর নিজস্ব lifecycle নিয়মে হয়।
+- **Backup বন্ধ হয়ে গেলে সতর্কতা:** `BACKUP_PING_URL` (যেমন healthchecks.io) সফল হলে ping পায়, ব্যর্থ হলে `/fail` পায়। একদিন ping না এলে সেবাটা আপনাকে email করবে।
+
+### ধাপ ১: key তৈরি — আপনার নিজের কম্পিউটারে, VPS-এ নয়
+
+```bash
+# Ubuntu/Debian: sudo apt install age   ·   macOS: brew install age   ·   Windows: winget install FiloSottile.age
+age-keygen -o office-ledger-backup.key
+# "Public key: age1…" লাইনটি কপি করুন — শুধু এটিই VPS-এ যাবে
+```
+
+**`office-ledger-backup.key` (private key) কোথায় রাখবেন:**
+- password manager-এ রাখুন, সঙ্গে একটা ছাপা কপি নিরাপদ জায়গায়।
+- **এটা হারালে off-site backup আর কখনো খোলা যাবে না।**
+- চাইলে আরেকজন দায়িত্বশীল ব্যক্তির জন্য দ্বিতীয় key বানিয়ে দুটো public key কমা দিয়ে একসঙ্গে দিন: `BACKUP_AGE_RECIPIENT=age1aaa…,age1bbb…`। তখন যেকোনো একটা key দিয়েই খোলা যাবে।
+
+### ধাপ ২: storage
+
+| বিকল্প | rclone `type` | পরামর্শ |
+|---|---|---|
+| Backblaze B2 | `b2` | সস্তা। Bucket-এ lifecycle নিয়ম বসান (যেমন ৪০০ দিনের পুরোনো version মোছা)। Application key-এ শুধু `listBuckets, listFiles, readFiles, writeFiles` দিন, **`deleteFiles` নয়** |
+| AWS S3 / Wasabi / অন্যান্য S3 | `s3` | Versioning বা Object Lock চালু রাখুন, আর lifecycle নিয়ম দিন। IAM policy-তে `s3:DeleteObject` দেবেন না |
+| অন্য একটা server | `sftp` | আলাদা user, অন্য জায়গায় থাকা server। ওই server-এর host key `known_hosts_file`-এ রাখুন |
+
+### ধাপ ৩: VPS-এ rclone config (storage-এর credential এখানেই থাকে, কোডের বাইরে)
+
+```bash
+sudo mkdir -p /etc/office-ledger && sudo chmod 700 /etc/office-ledger
+sudo nano /etc/office-ledger/rclone.conf && sudo chmod 600 /etc/office-ledger/rclone.conf
+```
+
+remote-এর নাম `offsite` রাখুন। উদাহরণ (একটাই বেছে নিন):
+
+```ini
+[offsite]
+type = b2
+account = <keyID>
+key = <applicationKey>
+hard_delete = false
+
+# অথবা S3:
+# [offsite]
+# type = s3
+# provider = AWS            # Wasabi, Other …
+# access_key_id = …
+# secret_access_key = …
+# region = ap-southeast-1
+# endpoint =                # AWS ছাড়া অন্য provider-এর endpoint
+
+# অথবা SFTP:
+# [offsite]
+# type = sftp
+# host = backup.example.org
+# user = office-ledger
+# key_file = /config/id_ed25519      # container-এর ভেতরের পথ = /etc/office-ledger/id_ed25519 (chmod 600)
+# known_hosts_file = /config/known_hosts   # = /etc/office-ledger/known_hosts (ssh-keyscan backup.example.org)
+```
+
+> Credential দেখতে না চাইলে rclone নিজেই ধাপে ধাপে প্রশ্ন করে config বানাতে পারে:
+> `sudo docker run --rm -it -v /etc/office-ledger:/config office-ledger-ops:current rclone config --config /config/rclone.conf`
+
+### ধাপ ৪: `.env.docker`
+
+```
+OFFSITE_REMOTE=offsite:<bucket-name>/office-ledger     # remote:bucket/path
+BACKUP_AGE_RECIPIENT=age1…                              # শুধু PUBLIC key (একাধিক হলে কমা দিয়ে)
+OFFSITE_CONFIG_DIR=/etc/office-ledger                  # rclone.conf (+ SFTP key/known_hosts), mode 700/600
+BACKUP_PING_URL=https://hc-ping.com/<uuid>              # ঐচ্ছিক, কিন্তু প্রস্তাবিত
+# OFFSITE_PRUNE_DAYS=                                   # খালি রাখুন; মোছার কাজ storage-এর lifecycle-এ
+```
+
+`sudo scripts/ops/check-env.sh .env.docker` যাচাই করে:
+- public key-এর রূপ ঠিক আছে কি না
+- ভুল করে **private key বসানো হয়েছে কি না** (তাহলে error দেয়)
+- `/etc/office-ledger` (700) ও তার ভেতরের `rclone.conf` (600) আছে কি না
+
+### ধাপ ৫: চালু ও প্রথম পরীক্ষা
+
+```bash
+sudo scripts/ops/deploy.sh                    # off-site tools-এর image (office-ledger-ops) build করে
+sudo docker compose --env-file .env.docker run --rm offsite        # এখনকার সব local backup পাঠায় ও যাচাই করে
+sudo docker compose --env-file .env.docker run --rm --entrypoint sh offsite /ops/offsite-status.sh
+```
+
+`deploy/office-ledger.cron` (§১১) রোজ ০২:১৫-তে local backup সফল হলে সঙ্গে সঙ্গে off-site কপিও পাঠায়। ফলাফল `/var/log/office-ledger/offsite.log`-এ থাকে।
+
+### ধাপ ৬: মাসিক restore drill (private key লাগে)
+
+Key মাত্র কয়েক মিনিটের জন্য VPS-এ আনুন, drill চালান, তারপর মুছে দিন:
+
+```bash
+scp office-ledger-backup.key deploy@VPS:/tmp/drill.key                       # আপনার কম্পিউটার থেকে
+sudo scripts/ops/offsite-restore-drill.sh --identity /tmp/drill.key          # VPS-এ
+shred -u /tmp/drill.key
+```
+
+Drill-এর ধাপ:
+1. সর্বশেষ off-site কপি নামানো।
+2. Encrypted ফাইলের hash যাচাই।
+3. Decrypt করা।
+4. **মূল backup-এর hash-এর সঙ্গে মেলানো।**
+5. Throw-away database-এ restore।
+6. Integrity আর **লক করা মাসের fingerprint** চালু database-এর সঙ্গে তুলনা।
+
+Decrypt করা ফাইল একটা private অস্থায়ী folder-এ থাকে, আর শেষে মুছে যায়।
+
+### VPS হারিয়ে গেলে
+
+1. নতুন VPS-এ §৩–§১০ অনুসরণ করুন। আগের `.env.docker`-এর মান (নতুন server-এ নতুন পাসওয়ার্ড দিলেও চলে) আর rclone config লাগবে।
+2. Off-site থেকে সর্বশেষ backup নামিয়ে decrypt করুন, তারপর restore করুন:
+
+```bash
+# আপনার কম্পিউটার থেকে: scp office-ledger-backup.key deploy@NEW_VPS:/tmp/drill.key
+sudo mkdir -m 700 /root/dr
+sudo docker compose --env-file .env.docker run --rm --no-deps -T --entrypoint sh \
+  -v /tmp/drill.key:/key:ro -v /root/dr:/out offsite /ops/offsite-fetch.sh latest
+sudo scripts/ops/restore.sh /root/dr/<নাম>.dump          # নিশ্চিত করতে database-এর নাম টাইপ করতে হবে
+shred -u /tmp/drill.key; sudo rm -rf /root/dr
+```
 
 ## ১২. Restore
 
@@ -463,9 +603,18 @@ sudo docker images office-ledger        # শেষ ৩টি version রেখ�
 | Migration চলার সময় health | ✅ "running", 200 (আগে ভুলবশত 503 দিত, সংশোধিত, unit test আছে) |
 | `deploy.sh` root হিসেবে, কোড অন্য user-এর (git "dubious ownership") | ✅ সংশোধনের পরে কাজ করে |
 | `restore-verify.sh` ও backup container ডিস্কে কিছু ফেলে যায় কি না | ✅ সংশোধনের পরে কিছুই থাকে না। আগে প্রতিবার যাচাইয়ে database-এর পুরো কপি (৩২৫ MB) নামহীন Docker volume হিসেবে থেকে যেত |
+| **Off-site:** cron-এর কমান্ডে backup, তারপর encrypt, upload, পুরোটা নামিয়ে যাচাই (SFTP target) | ✅ ~৬ সেকেন্ড; সফল হলে ping |
+| Off-site-এ কোনো পাঠযোগ্য ডেটা নেই | ✅ age header আছে; `PGDMP` ০; `pg_restore` পড়তে পারে না; entropy ৭.৯৯৯৯/৮; server বা off-site-এ private key নেই |
+| আবার চালালে কিছু নতুন পাঠায় না; status: সব পাঠানো = PASS, বাকি থাকলে FAIL | ✅ |
+| Restore drill (off-site থেকে নামানো, decrypt, মূলের সঙ্গে hash মেলানো, restore) | ✅ ১১/১১ fingerprint এক; অস্থায়ী ফাইল মুছে যায় |
+| ভুল key / একটা বাইট বদলানো / বাইট বদলে checksum-ও নতুন বানানো | ✅ তিনটিই ধরা পড়েছে (শেষটা age-এর authentication ধরেছে) |
+| Storage বন্ধ থাকলে | ✅ exit 1, ping `/fail`, "পাঠানো হয়েছে" তালিকা অপরিবর্তিত; storage ফিরলে বাকি ফাইল পাঠায় |
+| ভুল করে private key বা placeholder বসালে | ✅ `check-env` আটকায় |
+| **VPS হারানো:** খালি নতুন server-এ শুধু off-site আর key থেকে restore | ✅ ২৭ সেকেন্ড; fingerprint আর সংখ্যা মূলের সঙ্গে এক; app চলে `ledger_app` হিসেবে |
+| `verify-production.sh` | ✅ app, database, HTTPS ও off-site অংশ PASS; sandbox-এ যা নেই (ufw, SSH, cron) সেগুলো ঠিকভাবে FAIL বা WARN দেখায় |
 
 **পরীক্ষিত নয়:**
 - আসল Ubuntu VPS-এ apt দিয়ে Docker ও Caddy install, systemd, ufw।
 - Let's Encrypt (সত্যিকারের domain লাগে)।
-- Off-site backup copy।
+- Off-site-এ আসল cloud provider (B2, S3, Wasabi)। পরীক্ষা হয়েছে একটা SFTP target দিয়ে। Upload, যাচাই আর download rclone-এর একই কোডপথে চলে, কিন্তু provider-এর config, অধিকার (মোছার অধিকারহীন key) আর lifecycle নিয়ম প্রথমবার আসল storage-এ `offsite` চালিয়ে আর drill করে যাচাই করুন।
 - Sandbox-এ image build-এর জন্য proxy-shim লেগেছিল, তাই `deploy.sh --skip-build` ব্যবহার হয়েছে। VPS-এ সাধারণ `deploy.sh` নিজেই build করবে। Dockerfile একই, ধাপ ৫-এ পরীক্ষিত।

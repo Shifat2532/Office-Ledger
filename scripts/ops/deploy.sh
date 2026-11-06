@@ -35,10 +35,10 @@ export APP_VERSION="$VERSION"
 
 say "3/5 Images office-ledger:$VERSION"
 if [ "$SKIP_BUILD" = 1 ]; then
-  for i in office-ledger office-ledger-migrate; do docker image inspect "$i:$VERSION" >/dev/null 2>&1 || die "--skip-build: image $i:$VERSION not found"; done
+  for i in office-ledger office-ledger-migrate office-ledger-ops; do docker image inspect "$i:$VERSION" >/dev/null 2>&1 || die "--skip-build: image $i:$VERSION not found"; done
   echo "  using pre-built images"
 else
-  compose build migrate app
+  compose --profile tools build migrate app offsite
 fi
 
 say "4/5 Verified backup → migrations of $VERSION → app role privileges (the running app keeps serving)"

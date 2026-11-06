@@ -95,6 +95,10 @@ sudo scripts/ops/deploy.sh                    # build → verified backup → mi
 | `pg-backup.sh` | Verified `pg_dump` with checksum and retention. Runs before every migration and from cron: `docker compose --env-file .env.docker run --rm --no-deps backup` |
 | `restore-verify.sh DUMP` | Restore into a throw-away database and compare integrity and locked-month fingerprints with the live one. Production is not touched |
 | `restore.sh [--to-version V] DUMP` | Disaster recovery. The current database is renamed and kept, never dropped |
+| `offsite-backup.sh` (service `offsite`) | Encrypts each new backup with the age **public** key, uploads it with rclone (S3/B2/SFTP…), downloads it again to verify, and pings `BACKUP_PING_URL`. Runs from cron after the local backup |
+| `offsite-status.sh` | Checks that off-site copies are current (no key needed) |
+| `offsite-restore-drill.sh --identity KEY` | Downloads, decrypts and verifies the newest off-site copy, then runs `restore-verify.sh` |
+| `verify-production.sh` | Read-only go-live and monthly verification of server, firewall, TLS, app role, backups and off-site copies |
 
 - **Health:** `GET /api/health` returns 200 when the app is up, the database is reachable and no migration has failed (a migration still running reports `running`, also 200). Otherwise it returns 503 and reveals no details. Docker and external uptime monitors use it.
 - **Memory:** a PDF with `PDF_MAX_PAGES=200` uses up to ~2.1 GB in the container. Use at least 4 GB RAM (8 GB recommended), or `PDF_MAX_PAGES=60` on 2 GB. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
