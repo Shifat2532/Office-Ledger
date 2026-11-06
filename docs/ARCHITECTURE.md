@@ -33,6 +33,7 @@ Prisma ORM  ──►  PostgreSQL 16  (constraints, triggers, closure table)
 | Styling | Tailwind CSS 4, self-hosted Noto Sans Bengali + Inter |
 | Auth | Argon2id password hashing, opaque DB-backed sessions |
 | Tests | Vitest against a real PostgreSQL test database |
+| Reports | Headless Chromium via `playwright-core` (PDF), ExcelJS (xlsx) |
 | Deploy | Docker multi-stage image + docker compose (app, db, migrate job) |
 
 ## Data model
@@ -182,6 +183,40 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   form), columns are the month's sessions. Header rows show "প্রোগ্রামের তারিখ" and
   "মোট উপস্থিতি". Cells are a status, `·` unmarked, `—` not applicable (before joining, or
   not in that session's unit), or blank for a future session.
+
+## Reports
+
+* **One engine** (`services/reports.ts → buildMatrix`) serves the monthly report, the
+  multi-month report (any set of up to 12 months), the in-app matrix, the PDF and the
+  Excel file. It reads live data only. A test snapshots the attendance, events,
+  membership, assignment, session and person tables before and after generating every
+  format and checks they are identical.
+* **Rows** are people active on at least one day of the selected months, grouped under
+  the unit they held on their last active day in the range. Promotions and transfers
+  are respected, and a person with two memberships (after reactivation) gets one merged row.
+* **Columns** are sessions, each carrying programme name, date and month/year.
+  Multi-month reports add a month header row.
+* **Cells:** a status, `·` (unmarked: on the roster but not recorded), `—` (not
+  applicable), or blank for a future session. Unmarked and not applicable are counted
+  separately. Present includes late, and late is shown separately.
+* **Filters:** programme, unit (subtree), and grouping (unit, thana, ward, uposhakha, or all).
+* **Notes** (`monthly_reports` + `notes`): কর্মসূচি / পরামর্শ / সিদ্ধান্ত per ledger, scope
+  unit and month, with add/edit/delete and audit. They stay editable for past months
+  because they are commentary, not attendance.
+* **PDF** (`reports/html.ts` + `reports/pdf.ts`): one HTML template, modelled on the
+  paper কার্য বিবরণী, is used for both the preview (iframe, CSP: no scripts or external
+  loads) and the PDF.
+  * Headless Chromium prints A4 landscape with repeating table headers and "Page x of y".
+  * Noto Sans Bengali (OFL) is inlined as a data URI and embedded as a subset. Chromium
+    shapes conjuncts with HarfBuzz; this was verified with `pdffonts`/`pdftotext` and by
+    rasterising pages.
+  * More than 14 session columns are split into consecutive tables.
+  * Rendering runs with JavaScript disabled and all network requests blocked, with at most 2 concurrent jobs.
+* **Excel** (`reports/xlsx.ts`): report sheet (header rows for month, programme, date and
+  total; AutoFilter; frozen panes; colour-coded cells; numeric totals) plus summary,
+  notes and legend sheets.
+* Download file names are ASCII (`sathi-monthly-report-2026-11.pdf`), because some
+  Chromium builds ignore non-ASCII RFC 5987 names.
 
 ## History lock & future corrections
 

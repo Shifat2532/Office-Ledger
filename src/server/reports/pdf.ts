@@ -1,0 +1,88 @@
+import type { Browser } from "playwright-core";
+import { AppError } from "../errors";
+
+/*
+ * HTML → PDF with headless Chromium. Chromium shapes Bangla conjuncts
+ * (যুক্তাক্ষর) correctly with HarfBuzz and embeds the subset font, unlike
+ * jsPDF/PDFKit. Rendering is sandboxed: JavaScript disabled, every network
+ * request blocked (fonts are inlined as data URIs), one page per job.
+ * Set CHROMIUM_PATH to use a system Chromium; otherwise Playwright's own.
+ */
+
+let browser: Promise<Browser> | null = null;
+let active = 0;
+const MAX_CONCURRENT = 2;
+const waiters: (() => void)[] = [];
+
+async function getBrowser(): Promise<Browser> {
+  if (!browser) {
+    const { chromium } = await import("playwright-core");
+    browser = chromium
+      .launch({
+        executablePath: process.env.CHROMIUM_PATH || undefined,
+        args: ["--no-sandbox", "--disable-dev-shm-usage", "--font-render-hinting=none"],
+      })
+      .then((b) => {
+        b.on("disconnected", () => {
+          browser = null;
+        });
+        return b;
+      })
+      .catch((e) => {
+        browser = null;
+        throw e;
+      });
+  }
+  return browser;
+}
+
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active >= MAX_CONCURRENT) await new Promise<void>((r) => waiters.push(r));
+  active++;
+  try {
+    return await fn();
+  } finally {
+    active--;
+    waiters.shift()?.();
+  }
+}
+
+export async function htmlToPdf(html: string): Promise<Buffer> {
+  return slot(async () => {
+    let b: Browser;
+    try {
+      b = await getBrowser();
+    } catch {
+      throw new AppError("CONFLICT", "PDF তৈরির জন্য Chromium চালু করা যায়নি। সার্ভার কনফিগারেশন (CHROMIUM_PATH) পরীক্ষা করুন।");
+    }
+    const context = await b.newContext({ javaScriptEnabled: false });
+    try {
+      await context.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
+      await page.emulateMedia({ media: "print" });
+      const pdf = await page.pdf({
+        format: "A4",
+        landscape: true,
+        printBackground: true,
+        preferCSSPageSize: true,
+        displayHeaderFooter: true,
+        headerTemplate: "<span></span>",
+        footerTemplate:
+          '<div style="width:100%;text-align:center;font-size:8px;color:#555;font-family:Arial,sans-serif">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+        margin: { top: "10mm", bottom: "12mm", left: "9mm", right: "9mm" },
+      });
+      return Buffer.from(pdf);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+}
+
+export async function closePdfBrowser() {
+  if (browser) {
+    const b = await browser.catch(() => null);
+    browser = null;
+    await b?.close().catch(() => {});
+  }
+}

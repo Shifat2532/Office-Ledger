@@ -96,11 +96,20 @@ export function ledgerParam(slug: string) {
   return l;
 }
 
+/**
+ * Content-Disposition with a plain ASCII file name. (Some Chromium builds discard
+ * RFC 5987 non-ASCII names and save as "download", so names are kept ASCII.)
+ */
+export function attachment(fileName: string, inline = false) {
+  const safe = fileName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-");
+  return `${inline ? "inline" : "attachment"}; filename="${safe}"`;
+}
+
 export function xlsxResponse(buf: Buffer, fileName: string) {
   return new Response(new Uint8Array(buf), {
     headers: {
       "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "content-disposition": `attachment; filename="export.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "content-disposition": attachment(fileName),
       "cache-control": "no-store",
     },
   });

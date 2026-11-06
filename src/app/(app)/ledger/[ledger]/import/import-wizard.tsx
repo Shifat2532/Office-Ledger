@@ -128,10 +128,10 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
               <h2 className="font-semibold">১. Template ডাউনলোড করুন</h2>
               <p className="text-sm text-slate-600">Template-এ আপনার সব ইউনিটের তালিকা ও ড্রপডাউন থাকবে। বিদ্যমান তথ্য সংশোধন করতে তালিকা থেকে Export করা ফাইল ব্যবহার করুন।</p>
               <div className="flex flex-wrap gap-2">
-                <a href={`${ledgerApi(ledger)}/template`} download className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
+                <a href={`${ledgerApi(ledger)}/template`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
                   <Download className="size-4" /> Template
                 </a>
-                <a href={`${ledgerApi(ledger)}/export?status=ACTIVE`} download className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
+                <a href={`${ledgerApi(ledger)}/export?status=ACTIVE`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
                   <Download className="size-4" /> বর্তমান তালিকা Export
                 </a>
               </div>

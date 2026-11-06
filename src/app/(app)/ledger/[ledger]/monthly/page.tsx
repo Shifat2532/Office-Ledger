@@ -4,7 +4,7 @@ import { ledgerFromSlug } from "@/lib/org-levels";
 import { Spinner } from "@/components/ui";
 import { MonthlyView } from "./monthly-view";
 
-export const metadata: Metadata = { title: "মাসিক উপস্থিতি" };
+export const metadata: Metadata = { title: "মাসিক রিপোর্ট" };
 
 export default async function MonthlyPage({ params }: { params: Promise<{ ledger: string }> }) {
   return (

@@ -7,7 +7,6 @@ import { parse } from "../validate";
 import { assertLedgerAllowed, type LedgerCtx } from "./scope";
 import { loadUnitTree, type UnitTree } from "./unit-tree";
 import { authorizeHistoricalChange, isLockedDate } from "./history-policy";
-import { monthRange } from "./sessions";
 import { toDate, toISODate, todayISO } from "@/lib/dates";
 
 /*
@@ -24,7 +23,7 @@ import { toDate, toISODate, todayISO } from "@/lib/dates";
 export const STATUSES = ["PRESENT", "LATE", "LEAVE", "ABSENT"] as const;
 
 /** Bangla-aware, number-aware name ordering ("সাথী ২" before "সাথী ১০"). */
-const collator = new Intl.Collator("bn", { numeric: true, sensitivity: "base" });
+export const collator = new Intl.Collator("bn", { numeric: true, sensitivity: "base" });
 
 export type Counts = { total: number; present: number; late: number; leave: number; absent: number; unmarked: number };
 
@@ -46,7 +45,7 @@ export function countStatuses(statuses: (AttendanceStatus | null)[]): Counts {
 // Roster engine (shared by the session sheet and the monthly matrix)
 // ---------------------------------------------------------------------------
 
-type Membership = {
+export type Membership = {
   id: string;
   personId: string;
   code: string;
@@ -57,7 +56,7 @@ type Membership = {
   assignments: { unitId: string; from: string; to: string | null }[];
 };
 
-async function loadMemberships(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, from: string, to: string, unitIds: string[], memberIds?: string[]) {
+export async function loadMemberships(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, from: string, to: string, unitIds: string[], memberIds?: string[]) {
   const rows = await tx.member.findMany({
     where: {
       accountId: ctx.accountId,
@@ -87,7 +86,7 @@ async function loadMemberships(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, from:
 }
 
 /** The unit a membership belongs to on date d, if it is active then and that unit is allowed. */
-function unitOn(m: Membership, d: string, allowed: Set<string>): string | null {
+export function unitOn(m: Membership, d: string, allowed: Set<string>): string | null {
   if (d < m.joiningDate || (m.leftDate && d > m.leftDate)) return null;
   const a = m.assignments.find((x) => x.from <= d && (x.to === null || x.to >= d));
   return a && allowed.has(a.unitId) ? a.unitId : null;
@@ -124,7 +123,7 @@ function readOnlyReason(heldOn: string): "LOCKED" | "FUTURE" | null {
   return null;
 }
 
-function unitsDTO(tree: UnitTree) {
+export function unitsDTO(tree: UnitTree) {
   return tree.ordered.map((u) => ({ id: u.id, parentId: u.parentId, name: u.name, level: u.level, path: u.path, depth: u.depth, archived: u.archived }));
 }
 
@@ -312,100 +311,12 @@ export async function getCellHistory(ctx: LedgerCtx, sessionId: string, memberId
 }
 
 // ---------------------------------------------------------------------------
-// Monthly matrix
+// Monthly matrix (thin wrapper over the report engine)
 // ---------------------------------------------------------------------------
 
-const monthlySchema = z.object({
-  year: z.coerce.number().int().min(2000).max(2100),
-  month: z.coerce.number().int().min(1).max(12),
-  programmeId: z.string().uuid().optional(),
-});
-
-/** Cell: a status, "U" = unmarked (on roster), "F" = future session, null = not applicable. */
-export type Cell = AttendanceStatus | "U" | "F" | null;
+export type { Cell } from "./reports";
 
 export async function getMonthly(ctx: LedgerCtx, ledger: LedgerType, query: unknown) {
-  assertLedgerAllowed(ctx, ledger);
-  const q = parse(monthlySchema, query);
-  const { from, to } = monthRange(q.year, q.month);
-  const today = todayISO();
-  const tree = await loadUnitTree(db, ctx);
-  const scopeIds = tree.ordered.map((u) => u.id);
-  const ancestors = (await db.orgUnitClosure.findMany({ where: { descendantId: ctx.scopeOrgUnitId, depth: { gt: 0 } }, select: { ancestorId: true } })).map(
-    (a) => a.ancestorId,
-  );
-  const sessions = await db.programmeSession.findMany({
-    where: {
-      accountId: ctx.accountId,
-      ledgerType: ledger,
-      heldOn: { gte: toDate(from), lte: toDate(to) },
-      orgUnitId: { in: [...scopeIds, ...ancestors] },
-      ...(q.programmeId ? { programmeId: q.programmeId } : {}),
-    },
-    include: { programme: { select: { name: true, sortOrder: true } }, orgUnit: { select: { name: true } } },
-    orderBy: [{ heldOn: "asc" }, { programme: { sortOrder: "asc" } }, { createdAt: "asc" }],
-  });
-  const allowedBySession = sessions.map((s) => new Set(tree.byId.has(s.orgUnitId) ? tree.subtree(s.orgUnitId) : scopeIds));
-  const memberships = await loadMemberships(db, ctx, ledger, from, to, scopeIds);
-  const att = sessions.length
-    ? await db.attendance.findMany({ where: { sessionId: { in: sessions.map((s) => s.id) } }, select: { sessionId: true, memberId: true, status: true } })
-    : [];
-  const statusOf = new Map(att.map((a) => [`${a.sessionId}:${a.memberId}`, a.status]));
-
-  // One row per person (a person can have two memberships in a month after reactivation).
-  type Row = { personId: string; memberIds: string[]; code: string; name: string; nameKey: string; unitId: string; cells: Cell[] };
-  const rows = new Map<string, Row>();
-  const scopeSet = new Set(scopeIds);
-  for (const m of memberships) {
-    // Group under the unit held on the last active day of the month.
-    const lastDay = m.leftDate && m.leftDate < to ? m.leftDate : to;
-    const unit = unitOn(m, lastDay, scopeSet) ?? m.assignments.filter((a) => scopeSet.has(a.unitId)).sort((a, b) => b.from.localeCompare(a.from))[0]?.unitId;
-    if (!unit) continue;
-    const row: Row = rows.get(m.personId) ?? {
-      personId: m.personId,
-      memberIds: [],
-      code: m.code,
-      name: m.name,
-      nameKey: m.nameKey,
-      unitId: unit,
-      cells: sessions.map(() => null),
-    };
-    row.memberIds.push(m.id);
-    sessions.forEach((s, i) => {
-      const d = toISODate(s.heldOn);
-      if (!unitOn(m, d, allowedBySession[i]!)) return;
-      row.cells[i] = d > today ? "F" : (statusOf.get(`${s.id}:${m.id}`) ?? "U");
-    });
-    rows.set(m.personId, row);
-  }
-  const order = new Map(tree.ordered.map((u, i) => [u.id, i]));
-  const list = [...rows.values()].sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || collator.compare(a.nameKey, b.nameKey) || a.code.localeCompare(b.code));
-
-  const asStatus = (c: Cell): AttendanceStatus | null => (c === "U" ? null : (c as AttendanceStatus));
-  const applicable = (c: Cell) => c !== null && c !== "F";
-  const sessionTotals = sessions.map((_, i) => countStatuses(list.map((r) => r.cells[i]!).filter(applicable).map(asStatus)));
-  const rowTotals = list.map((r) => countStatuses(r.cells.filter(applicable).map(asStatus)));
-  const overall = countStatuses(list.flatMap((r) => r.cells.filter(applicable).map(asStatus)));
-  const account = await db.account.findUniqueOrThrow({ where: { id: ctx.accountId }, select: { name: true } });
-
-  return {
-    year: q.year,
-    month: q.month,
-    accountName: account.name,
-    locked: isLockedDate(to),
-    units: unitsDTO(tree),
-    sessions: sessions.map((s) => ({
-      id: s.id,
-      programmeId: s.programmeId,
-      programmeName: s.programme.name,
-      heldOn: toISODate(s.heldOn),
-      title: s.title,
-      unitName: s.orgUnit.name,
-      future: toISODate(s.heldOn) > today,
-    })),
-    rows: list.map((r, i) => ({ personId: r.personId, memberIds: r.memberIds, code: r.code, name: r.name, unitId: r.unitId, cells: r.cells, totals: rowTotals[i]! })),
-    sessionTotals,
-    summary: { workforce: list.length, sessions: sessions.length, ...overall },
-  };
+  const { getMonthlyMatrix } = await import("./reports");
+  return getMonthlyMatrix(ctx, ledger, query);
 }
-

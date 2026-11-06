@@ -113,3 +113,29 @@
 - The Phase 2 and Phase 3 E2E suites were re-run as regression.
 
 **Moved to Phase 5 (as agreed)**: কর্মসূচি / পরামর্শ / সিদ্ধান্ত, PDF and Excel report export, and the multi-month report.
+
+## Phase 5: Reporting ✅
+
+**Built**
+- **Monthly report:**
+  - Person × session matrix from live data. Programme names are column headers, with separate "প্রোগ্রামের তারিখঃ" and "মোট উপস্থিতিঃ" rows.
+  - Per-person totals for present (incl. late), late, leave, absent and unmarked.
+  - Summary cards, with "not applicable" counted separately from "unmarked".
+  - Programme filter, unit (subtree) filter, and grouping by unit, thana, ward, uposhakha or all.
+- **Multi-month report:**
+  - Choose up to 12 months; the default is the last three.
+  - A month header row identifies each session's month, plus programme and date.
+  - Rows follow joining dates and assignment history, and use the unit held at the end of the range.
+- **কর্মসূচি / পরামর্শ / সিদ্ধান্ত:** add, edit and delete per month, audited and scoped to the admin's unit. They appear in the preview, the PDF (right-hand column as on the paper form, or below for wide reports) and the Excel file.
+- **PDF:**
+  - A4 landscape, following the reference layout: title "… কার্য বিবরণী- YYYY", the branch, month and total lines, grouped unit cells "নাম (n)", notes, legend, summary, and "Page x of y".
+  - Noto Sans Bengali is embedded, and wide reports are split into column chunks.
+- **Preview before download:** the exact same HTML is shown in a sandboxed iframe, with PDF and Excel buttons.
+- **Excel:** formatted report with AutoFilter, frozen panes and colour-coded cells, plus summary, notes and legend sheets.
+- **Docker:** the runtime image installs headless Chromium for PDFs. Fonts are traced into the standalone build.
+
+**Bangla rendering verified for real**: `pdffonts` shows NotoSansBengali embedded (subset). `pdftotext` returns correct Unicode for names with conjuncts (আব্দুল্লাহ, সাব্বির, বদরুদ্দিন, মোঃ, প্রশিক্ষণ). Rasterised pages were inspected visually.
+
+**Tested**: 116 Vitest tests, 11 of them new. They cover the engine, joining date and transfers, unmarked vs N/A, filters, isolation, notes CRUD and scope, HTML escaping, a real PDF (page size, fonts, text), the wide multi-month PDF, Excel structure, the guarantee that history is unchanged after generating every format, and parameter validation. The browser E2E `e2e/reports.e2e.cjs` passes on desktop and mobile, and all four E2E suites were re-run.
+
+**Fixed along the way**: download links used an empty `download` attribute and non-ASCII file names. Chromium saved those files as "download"; names are now ASCII and meaningful.

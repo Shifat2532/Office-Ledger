@@ -1,0 +1,231 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import type { Cell, Matrix } from "../services/reports";
+import type { NotesByKind } from "../services/reports";
+import { BN_MONTHS, toBnDigits } from "@/lib/bn";
+import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } from "@/lib/org-levels";
+
+/*
+ * Printable report (A4 landscape) modelled on the paper "কার্য বিবরণী":
+ * title, branch / month / total lines, a table grouped by unit with a group
+ * cell "নাম (n)", programme columns with a "প্রোগ্রামের তারিখঃ" and
+ * "মোট উপস্থিতিঃ" row, and কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ.
+ * The same HTML is used for the in-app preview and for the PDF, so what you
+ * preview is exactly what you download. All user text is HTML-escaped.
+ */
+
+const FONT_DIR = path.join(process.cwd(), "assets", "fonts");
+let fontCss: string | null = null;
+function fonts(): string {
+  if (fontCss) return fontCss;
+  const face = (file: string, weight: number, range: string) =>
+    `@font-face{font-family:"Noto Sans Bengali";font-weight:${weight};font-style:normal;src:url(data:font/woff2;base64,${readFileSync(path.join(FONT_DIR, file)).toString("base64")}) format("woff2");unicode-range:${range};}`;
+  const BN = "U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1";
+  const LATIN = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD";
+  fontCss = [
+    face("noto-sans-bengali-bengali-400-normal.woff2", 400, BN),
+    face("noto-sans-bengali-bengali-700-normal.woff2", 700, BN),
+    face("noto-sans-bengali-latin-400-normal.woff2", 400, LATIN),
+    face("noto-sans-bengali-latin-700-normal.woff2", 700, LATIN),
+  ].join("\n");
+  return fontCss;
+}
+
+export const esc = (s: unknown) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+export const CELL_TEXT: Record<string, string> = { PRESENT: "P", LATE: "লে", LEAVE: "ছু", ABSENT: "অ", U: "·", F: "", NA: "—" };
+const CELL_CLASS: Record<string, string> = { PRESENT: "p", LATE: "l", LEAVE: "v", ABSENT: "a", U: "u", F: "f", NA: "na" };
+const cellKey = (c: Cell) => (c === null ? "NA" : c);
+
+export type GroupLevel = OrgLevelKey | "" | "ALL";
+
+export function groupRows(m: Matrix, level: GroupLevel) {
+  const byId = new Map(m.units.map((u) => [u.id, u]));
+  const order = new Map(m.units.map((u, i) => [u.id, i]));
+  const keyOf = (unitId: string) => {
+    if (level === "ALL") return "ALL";
+    if (!level) return unitId;
+    let cur = byId.get(unitId);
+    while (cur) {
+      if (cur.level === level) return cur.id;
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+    return unitId;
+  };
+  const groups = new Map<string, Matrix["rows"]>();
+  for (const r of m.rows) {
+    const k = keyOf(r.unitId);
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (order.get(a) ?? -1) - (order.get(b) ?? -1))
+    .map(([k, rows]) => ({ key: k, label: k === "ALL" ? "সকল" : (byId.get(k)?.name ?? "—"), rows }));
+}
+
+export function monthsLabel(m: Matrix) {
+  return m.periods.map((p) => `${BN_MONTHS[p.month - 1]}${m.periods.some((q) => q.year !== p.year) ? ` ${toBnDigits(p.year)}` : ""}`).join(", ");
+}
+
+export function yearsLabel(m: Matrix) {
+  return [...new Set(m.periods.map((p) => p.year))].map((y) => toBnDigits(y)).join("–");
+}
+
+const dm = (iso: string) => toBnDigits(`${iso.slice(8)}/${iso.slice(5, 7)}`);
+
+const KIND_TITLE: Record<keyof NotesByKind, string> = { KORMOSUCHI: "কর্মসূচিঃ", PORAMORSHO: "পরামর্শসমূহঃ", SIDDHANTO: "সিদ্ধান্তসমূহঃ" };
+
+function notesHtml(notes: { year: number; month: number; notes: NotesByKind }[], multi: boolean) {
+  const blocks = (["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const).map((k) => {
+    const items = notes.flatMap((n) => n.notes[k].map((x) => ({ ...x, label: multi ? `${BN_MONTHS[n.month - 1]}: ` : "" })));
+    const list = items.length
+      ? items.map((x, i) => `<li><span class="num">${toBnDigits(i + 1)}।</span> ${multi ? `<b>${esc(x.label)}</b>` : ""}${esc(x.content)}</li>`).join("")
+      : `<li class="empty">—</li>`;
+    return `<section class="note"><h3>${KIND_TITLE[k]}</h3><ol>${list}</ol></section>`;
+  });
+  return blocks.join("");
+}
+
+/** Columns per printed table; wider reports are split into consecutive tables. */
+const COLS_PER_TABLE = 14;
+
+export function renderReportHtml(
+  m: Matrix,
+  notes: { year: number; month: number; notes: NotesByKind }[],
+  opts: { groupLevel: GroupLevel; generatedAt: Date; kind: "monthly" | "multi" },
+): string {
+  const ledger = LEDGER_LABEL[m.ledger];
+  const multi = m.periods.length > 1;
+  const groups = groupRows(m, opts.groupLevel);
+  const groupHeader = opts.groupLevel === "ALL" ? "" : opts.groupLevel ? LEVEL_LABEL[opts.groupLevel] : "ইউনিট";
+  const hasGroupCol = opts.groupLevel !== "ALL";
+  const sideNotes = !multi && m.sessions.length <= 6;
+  const chunks: number[][] = [];
+  const idx = m.sessions.map((_, i) => i);
+  for (let i = 0; i < Math.max(1, idx.length); i += COLS_PER_TABLE) chunks.push(idx.slice(i, i + COLS_PER_TABLE));
+
+  const table = (cols: number[], isLast: boolean) => {
+    const sessionCols = cols.map((i) => m.sessions[i]!);
+    // Month header row (multi-month): consecutive sessions of the same month share a cell.
+    const monthCells: string[] = [];
+    if (multi) {
+      let j = 0;
+      while (j < sessionCols.length) {
+        const s = sessionCols[j]!;
+        let n = 1;
+        while (j + n < sessionCols.length && sessionCols[j + n]!.month === s.month && sessionCols[j + n]!.year === s.year) n++;
+        monthCells.push(`<th colspan="${n}" class="month">${BN_MONTHS[s.month - 1]} ${toBnDigits(s.year)}</th>`);
+        j += n;
+      }
+    }
+    const totalsHead = isLast ? `<th rowspan="${multi ? 2 : 1}" class="tot">উপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">লেট</th><th rowspan="${multi ? 2 : 1}" class="tot">ছুটি</th><th rowspan="${multi ? 2 : 1}" class="tot">অনুপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">বাকি</th>` : "";
+    const lead = `${hasGroupCol ? `<th rowspan="${multi ? 2 : 1}" class="grp">${esc(groupHeader)}</th>` : ""}<th rowspan="${multi ? 2 : 1}" class="name">${esc(ledger)}দের নাম</th>`;
+    const head =
+      (multi ? `<tr>${lead}${monthCells.join("")}${totalsHead}</tr><tr>` : `<tr>${lead}`) +
+      sessionCols.map((s) => `<th class="prog">${esc(s.programmeName)}${s.title ? `<div class="sub">${esc(s.title)}</div>` : ""}</th>`).join("") +
+      (multi ? "" : totalsHead) +
+      `</tr>`;
+    const span = hasGroupCol ? 2 : 1;
+    const totPad = isLast ? `<td colspan="5" class="blank"></td>` : "";
+    const dateRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">প্রোগ্রামের তারিখঃ</td>${sessionCols.map((s) => `<td class="c">${dm(s.heldOn)}</td>`).join("")}${totPad}</tr>`;
+    const totalRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">মোট উপস্থিতিঃ</td>${cols
+      .map((i) => (m.sessions[i]!.future ? `<td class="c">—</td>` : `<td class="c"><b>${toBnDigits(m.sessionTotals[i]!.present)}</b>/${toBnDigits(m.sessionTotals[i]!.total)}</td>`))
+      .join("")}${totPad}</tr>`;
+    let serial = 0;
+    const body = groups
+      .map((g) =>
+        g.rows
+          .map((r, k) => {
+            serial++;
+            const grp = hasGroupCol && k === 0 ? `<td rowspan="${g.rows.length}" class="grp">${esc(g.label)}<br><span class="cnt">(${toBnDigits(g.rows.length)})</span></td>` : "";
+            const cells = cols.map((i) => {
+              const key = cellKey(r.cells[i]!);
+              return `<td class="c ${CELL_CLASS[key]}">${CELL_TEXT[key]}</td>`;
+            });
+            const tots = isLast
+              ? `<td class="c b">${toBnDigits(r.totals.present)}/${toBnDigits(r.totals.total)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="c">${toBnDigits(r.totals.unmarked)}</td>`
+              : "";
+            return `<tr>${grp}<td class="name"><span class="sn">${toBnDigits(serial)}.</span> ${esc(r.name)}</td>${cells.join("")}${tots}</tr>`;
+          })
+          .join(""),
+      )
+      .join("");
+    return `<table class="grid"><thead>${head}${dateRow}${totalRow}</thead><tbody>${body || `<tr><td colspan="99" class="c">কোনো ${esc(ledger)} নেই</td></tr>`}</tbody></table>`;
+  };
+
+  const s = m.summary;
+  const levelPos = LEVEL_LABEL_POSSESSIVE[m.scopeLevel];
+  const filters = [m.programmeFilter ? `প্রোগ্রাম: ${esc(m.programmeFilter.name)}` : "", m.unitFilter ? `ইউনিট: ${esc(m.unitFilter.path)}` : ""].filter(Boolean).join(" · ");
+  const stamp = new Intl.DateTimeFormat("bn-BD", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dhaka" }).format(opts.generatedAt);
+
+  return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(ledger)} কার্য বিবরণী</title>
+<style>
+${fonts()}
+@page { size: A4 landscape; margin: 10mm 9mm 12mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; font-family: "Noto Sans Bengali", sans-serif; color: #111; font-size: 9.5pt; line-height: 1.35; }
+body { padding: 6mm; background: #fff; }
+@media print { body { padding: 0; } }
+h1 { text-align: center; font-size: 17pt; margin: 0 0 6px; font-weight: 700; }
+.meta { margin: 0 0 8px 1.2cm; font-size: 11pt; }
+.meta p { margin: 1px 0; }
+.filters { margin: 0 0 6px 1.2cm; font-size: 9pt; color: #444; }
+.layout { display: flex; gap: 12px; align-items: flex-start; }
+.layout > .tables { flex: 1; min-width: 0; }
+.side { width: 175px; flex: none; padding-top: 40px; }
+.side h3 { white-space: nowrap; }
+table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-break-inside: auto; }
+.grid th, .grid td { border: 0.6pt solid #333; padding: 2px 4px; vertical-align: middle; }
+.grid thead { display: table-header-group; }
+.grid tr { page-break-inside: avoid; break-inside: avoid; }
+.grid th { font-weight: 600; font-size: 8.5pt; text-align: center; }
+.grid th.prog { min-width: 36px; max-width: 70px; }
+.grid th.month { background: #f1f5f9; }
+.grid .sub { font-weight: 400; font-size: 7pt; color: #555; }
+.grid td.name { white-space: nowrap; }
+.grid th.name { min-width: 140px; }
+.grid .grp { text-align: center; font-weight: 600; width: 80px; }
+.grid .cnt { font-weight: 400; }
+.grid .c { text-align: center; }
+.grid .b { font-weight: 700; }
+.grid .lbl { text-align: right; font-size: 8.5pt; }
+.grid .meta-row td { font-size: 8.5pt; }
+.grid .blank { border-top: none; border-bottom: none; }
+.sn { color: #555; }
+.p { color: #065f46; font-weight: 700; } .l { color: #92400e; font-weight: 700; background: #fef3c7; }
+.v { color: #075985; font-weight: 700; } .a { color: #9f1239; font-weight: 700; }
+.u { color: #94a3b8; } .na { color: #cbd5e1; } .f { color: #cbd5e1; }
+.note h3 { font-size: 11pt; text-decoration: underline; margin: 10px 0 4px; font-weight: 700; }
+.note ol { list-style: none; margin: 0; padding: 0; }
+.note li { margin: 2px 0 6px; }
+.note .num { display: inline-block; min-width: 1.6em; }
+.note .empty { color: #999; }
+.notes-below { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; break-inside: avoid; }
+.summary { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 9pt; margin: 6px 0; break-inside: avoid; }
+.legend { font-size: 8.5pt; color: #333; margin: 4px 0; break-inside: avoid; }
+.legend span { margin-right: 12px; }
+.foot { font-size: 7.5pt; color: #777; margin-top: 6px; }
+</style></head><body>
+<h1>${esc(ledger)} কার্য বিবরণী- ${yearsLabel(m)}</h1>
+<div class="meta">
+<p>${esc(levelPos)} নামঃ ${esc(m.accountName)}</p>
+<p>মাসের নামঃ ${esc(monthsLabel(m))}</p>
+<p>মোট ${esc(ledger)} সংখ্যাঃ ${toBnDigits(s.workforce)} জন</p>
+</div>
+${filters ? `<div class="filters">${filters}</div>` : ""}
+<div class="layout"><div class="tables">${chunks.map((c, i) => table(c, i === chunks.length - 1)).join("")}</div>${sideNotes ? `<aside class="side">${notesHtml(notes, false)}</aside>` : ""}</div>
+<div class="summary">
+<span>মোট প্রোগ্রাম: <b>${toBnDigits(s.sessions)}</b></span>
+<span>উপস্থিত (লেটসহ): <b>${toBnDigits(s.present)}</b></span>
+<span>লেট: <b>${toBnDigits(s.late)}</b></span>
+<span>ছুটি: <b>${toBnDigits(s.leave)}</b></span>
+<span>ছুটি ছাড়া অনুপস্থিত: <b>${toBnDigits(s.absent)}</b></span>
+<span>এখনো নেওয়া হয়নি: <b>${toBnDigits(s.unmarked)}</b></span>
+<span>মোট প্রযোজ্য: <b>${toBnDigits(s.total)}</b></span>
+<span>প্রযোজ্য নয়: <b>${toBnDigits(s.notApplicable)}</b></span>
+</div>
+<div class="legend"><b>সংকেত:</b> <span>P = উপস্থিত</span><span>লে = দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য)</span><span>ছু = ছুটিতে</span><span>অ = ছুটি ছাড়া অনুপস্থিত</span><span>· = এখনো নেওয়া হয়নি</span><span>— = প্রযোজ্য নয় (যোগদানের আগে/অন্য ইউনিটে)</span></div>
+${sideNotes ? "" : `<div class="notes-below">${notesHtml(notes, multi)}</div>`}
+<div class="foot">প্রস্তুত: ${esc(stamp)} · অফিস লেজার</div>
+</body></html>`;
+}

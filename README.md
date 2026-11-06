@@ -35,6 +35,12 @@ CREATE DATABASE office_ledger OWNER ledger;
 CREATE DATABASE office_ledger_test OWNER ledger;
 ```
 
+## PDF reports outside Docker
+
+PDF generation uses headless Chromium via `playwright-core`. On a plain server, run
+`npx playwright-core install --with-deps chromium-headless-shell` once, or point
+`CHROMIUM_PATH` at an installed Chromium.
+
 ## Tests
 
 The test suite runs against a **separate** PostgreSQL database (`TEST_DATABASE_URL`).
@@ -61,6 +67,7 @@ BASE_URL=http://localhost:3000 npm run e2e   # runs every e2e/*.e2e.cjs suite
 | `SESSION_TTL_DAYS` | Session lifetime (default 7) |
 | `COOKIE_SECURE` | `true` behind HTTPS (production) |
 | `APP_ORIGIN` | Public origin, e.g. `https://ledger.example.org` (CSRF origin check) |
+| `CHROMIUM_PATH` | Optional Chromium binary for PDF reports (the Docker image ships one) |
 
 ## Deployment (VPS with Docker Compose)
 

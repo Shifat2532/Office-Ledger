@@ -1,0 +1,238 @@
+import type { AttendanceStatus, LedgerType, NoteKind } from "@prisma/client";
+import { z } from "zod";
+import { db } from "../db";
+import { AppError } from "../errors";
+import { parse } from "../validate";
+import { assertLedgerAllowed, type LedgerCtx } from "./scope";
+import { loadUnitTree } from "./unit-tree";
+import { isLockedDate } from "./history-policy";
+import { monthRange } from "./sessions";
+import { collator, countStatuses, loadMemberships, unitOn, unitsDTO, type Counts } from "./attendance";
+import { toDate, toISODate, todayISO } from "@/lib/dates";
+
+/*
+ * Report engine. Everything is computed on read from the live tables
+ * (sessions, memberships, assignments, attendance) — reports never write.
+ *
+ * Cell values:
+ *   PRESENT | LATE | LEAVE | ABSENT  recorded status
+ *   "U"   unmarked: on the session's roster but no status recorded
+ *   "F"   future session (not counted)
+ *   null  not applicable: not a member yet / no longer / in another unit on that date
+ */
+export type Cell = AttendanceStatus | "U" | "F" | null;
+
+export type Period = { year: number; month: number; from: string; to: string };
+
+export type MatrixSession = {
+  id: string;
+  programmeId: string;
+  programmeName: string;
+  heldOn: string;
+  year: number;
+  month: number;
+  title: string | null;
+  unitName: string;
+  future: boolean;
+};
+
+export type MatrixRow = { personId: string; memberIds: string[]; code: string; name: string; unitId: string; cells: Cell[]; totals: Counts };
+
+export type Matrix = {
+  accountName: string;
+  scopeLevel: LedgerCtx["scopeLevel"];
+  ledger: LedgerType;
+  periods: Period[];
+  locked: boolean;
+  unitFilter: { id: string; name: string; path: string } | null;
+  programmeFilter: { id: string; name: string } | null;
+  units: ReturnType<typeof unitsDTO>;
+  sessions: MatrixSession[];
+  rows: MatrixRow[];
+  sessionTotals: Counts[];
+  summary: Counts & { workforce: number; sessions: number; notApplicable: number };
+};
+
+const MAX_MONTHS = 12;
+
+export function makePeriod(year: number, month: number): Period {
+  return { year, month, ...monthRange(year, month) };
+}
+
+export async function buildMatrix(
+  ctx: LedgerCtx,
+  ledger: LedgerType,
+  opts: { periods: Period[]; programmeId?: string; unitId?: string },
+): Promise<Matrix> {
+  assertLedgerAllowed(ctx, ledger);
+  const periods = [...opts.periods].sort((a, b) => a.from.localeCompare(b.from));
+  if (!periods.length) throw new AppError("VALIDATION", "অন্তত একটি মাস নির্বাচন করুন");
+  if (periods.length > MAX_MONTHS) throw new AppError("VALIDATION", `একসাথে সর্বোচ্চ ${MAX_MONTHS} মাস নির্বাচন করা যায়`);
+  const today = todayISO();
+  const tree = await loadUnitTree(db, ctx);
+  const scopeIds = tree.ordered.map((u) => u.id);
+  const scopeSet = new Set(scopeIds);
+
+  let rowUnits = scopeSet;
+  let unitFilter: Matrix["unitFilter"] = null;
+  if (opts.unitId) {
+    const u = tree.byId.get(opts.unitId);
+    if (!u) throw new AppError("NOT_FOUND", "সাংগঠনিক ইউনিট পাওয়া যায়নি");
+    rowUnits = new Set(tree.subtree(u.id));
+    unitFilter = { id: u.id, name: u.name, path: u.path };
+  }
+  let programmeFilter: Matrix["programmeFilter"] = null;
+  if (opts.programmeId) {
+    const p = await db.programme.findFirst({ where: { id: opts.programmeId, accountId: ctx.accountId, ledgerType: ledger } });
+    if (!p) throw new AppError("NOT_FOUND", "প্রোগ্রাম পাওয়া যায়নি");
+    programmeFilter = { id: p.id, name: p.name };
+  }
+
+  const ancestors = (await db.orgUnitClosure.findMany({ where: { descendantId: ctx.scopeOrgUnitId, depth: { gt: 0 } }, select: { ancestorId: true } })).map((a) => a.ancestorId);
+  const sessions = await db.programmeSession.findMany({
+    where: {
+      accountId: ctx.accountId,
+      ledgerType: ledger,
+      OR: periods.map((p) => ({ heldOn: { gte: toDate(p.from), lte: toDate(p.to) } })),
+      orgUnitId: { in: [...scopeIds, ...ancestors] },
+      ...(opts.programmeId ? { programmeId: opts.programmeId } : {}),
+    },
+    include: { programme: { select: { name: true, sortOrder: true } }, orgUnit: { select: { name: true } } },
+    orderBy: [{ heldOn: "asc" }, { programme: { sortOrder: "asc" } }, { createdAt: "asc" }],
+  });
+  const allowedBySession = sessions.map((s) => new Set(tree.byId.has(s.orgUnitId) ? tree.subtree(s.orgUnitId) : scopeIds));
+
+  const first = periods[0]!.from;
+  const last = periods[periods.length - 1]!.to;
+  const memberships = (await loadMemberships(db, ctx, ledger, first, last, scopeIds)).filter((m) =>
+    // active on at least one day inside a selected month
+    periods.some((p) => m.joiningDate <= p.to && (!m.leftDate || m.leftDate >= p.from) && m.assignments.some((a) => a.from <= p.to && (!a.to || a.to >= p.from))),
+  );
+  const att = sessions.length
+    ? await db.attendance.findMany({ where: { sessionId: { in: sessions.map((s) => s.id) } }, select: { sessionId: true, memberId: true, status: true } })
+    : [];
+  const statusOf = new Map(att.map((a) => [`${a.sessionId}:${a.memberId}`, a.status]));
+
+  type Row = Omit<MatrixRow, "totals"> & { nameKey: string; lastSeen: string };
+  const rows = new Map<string, Row>();
+  for (const m of memberships) {
+    // Group under the unit held on the last active day inside the selected months.
+    const activePeriods = periods.filter((p) => m.joiningDate <= p.to && (!m.leftDate || m.leftDate >= p.from));
+    const lp = activePeriods[activePeriods.length - 1] ?? periods[periods.length - 1]!;
+    const lastDay = m.leftDate && m.leftDate < lp.to ? m.leftDate : lp.to;
+    const unit =
+      unitOn(m, lastDay, scopeSet) ??
+      m.assignments.filter((a) => scopeSet.has(a.unitId) && a.from <= lastDay).sort((a, b) => b.from.localeCompare(a.from))[0]?.unitId;
+    if (!unit) continue;
+    const existing = rows.get(m.personId);
+    const row: Row = existing ?? { personId: m.personId, memberIds: [], code: m.code, name: m.name, nameKey: m.nameKey, unitId: unit, cells: sessions.map(() => null), lastSeen: "" };
+    if (lastDay >= row.lastSeen) {
+      row.unitId = unit;
+      row.lastSeen = lastDay;
+    }
+    row.memberIds.push(m.id);
+    sessions.forEach((s, i) => {
+      const d = toISODate(s.heldOn);
+      if (!unitOn(m, d, allowedBySession[i]!)) return;
+      row.cells[i] = d > today ? "F" : (statusOf.get(`${s.id}:${m.id}`) ?? "U");
+    });
+    rows.set(m.personId, row);
+  }
+  const order = new Map(tree.ordered.map((u, i) => [u.id, i]));
+  const list = [...rows.values()]
+    .filter((r) => rowUnits.has(r.unitId))
+    .sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || collator.compare(a.nameKey, b.nameKey) || a.code.localeCompare(b.code));
+
+  const asStatus = (c: Cell): AttendanceStatus | null => (c === "U" ? null : (c as AttendanceStatus));
+  const applicable = (c: Cell) => c !== null && c !== "F";
+  const sessionTotals = sessions.map((_, i) => countStatuses(list.map((r) => r.cells[i]!).filter(applicable).map(asStatus)));
+  const overall = countStatuses(list.flatMap((r) => r.cells.filter(applicable).map(asStatus)));
+  const notApplicable = list.reduce((n, r) => n + r.cells.filter((c) => c === null).length, 0);
+  const account = await db.account.findUniqueOrThrow({ where: { id: ctx.accountId }, select: { name: true } });
+
+  return {
+    accountName: unitFilter ? unitFilter.name : (tree.byId.get(ctx.scopeOrgUnitId)?.name ?? account.name),
+    scopeLevel: (tree.byId.get(unitFilter?.id ?? ctx.scopeOrgUnitId)?.level ?? ctx.scopeLevel) as LedgerCtx["scopeLevel"],
+    ledger,
+    periods,
+    locked: periods.every((p) => isLockedDate(p.to)),
+    unitFilter,
+    programmeFilter,
+    units: unitsDTO(tree),
+    sessions: sessions.map((s) => {
+      const d = toISODate(s.heldOn);
+      return {
+        id: s.id,
+        programmeId: s.programmeId,
+        programmeName: s.programme.name,
+        heldOn: d,
+        year: Number(d.slice(0, 4)),
+        month: Number(d.slice(5, 7)),
+        title: s.title,
+        unitName: s.orgUnit.name,
+        future: d > today,
+      };
+    }),
+    rows: list.map((r) => ({
+      personId: r.personId,
+      memberIds: r.memberIds,
+      code: r.code,
+      name: r.name,
+      unitId: r.unitId,
+      cells: r.cells,
+      totals: countStatuses(r.cells.filter(applicable).map(asStatus)),
+    })),
+    sessionTotals,
+    summary: { workforce: list.length, sessions: sessions.length, notApplicable, ...overall },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Query parsing for monthly / multi-month reports
+// ---------------------------------------------------------------------------
+
+const common = { programmeId: z.string().uuid().optional(), unitId: z.string().uuid().optional() };
+const monthlySchema = z.object({ year: z.coerce.number().int().min(2000).max(2100), month: z.coerce.number().int().min(1).max(12), ...common });
+const multiSchema = z.object({
+  months: z
+    .string({ required_error: "মাস নির্বাচন করুন" })
+    .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean))
+    .pipe(z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "মাসের ফরম্যাট YYYY-MM")).min(1, "অন্তত একটি মাস নির্বাচন করুন").max(MAX_MONTHS, `সর্বোচ্চ ${MAX_MONTHS} মাস`)),
+  ...common,
+});
+
+export async function getMonthlyMatrix(ctx: LedgerCtx, ledger: LedgerType, query: unknown) {
+  const q = parse(monthlySchema, query);
+  const m = await buildMatrix(ctx, ledger, { periods: [makePeriod(q.year, q.month)], programmeId: q.programmeId, unitId: q.unitId });
+  return { year: q.year, month: q.month, ...m };
+}
+
+export function parseReportQuery(kind: "monthly" | "multi", query: unknown) {
+  if (kind === "monthly") {
+    const q = parse(monthlySchema, query);
+    return { periods: [makePeriod(q.year, q.month)], programmeId: q.programmeId, unitId: q.unitId };
+  }
+  const q = parse(multiSchema, query);
+  const uniq = [...new Set(q.months)].sort();
+  return { periods: uniq.map((s) => makePeriod(Number(s.slice(0, 4)), Number(s.slice(5, 7)))), programmeId: q.programmeId, unitId: q.unitId };
+}
+
+// ---------------------------------------------------------------------------
+// Report notes (কর্মসূচি / পরামর্শ / সিদ্ধান্ত) per ledger + caller's scope unit + month
+// ---------------------------------------------------------------------------
+
+export const NOTE_KINDS = ["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const;
+export type NotesByKind = Record<NoteKind, { id: string; content: string; sortOrder: number }[]>;
+
+export async function loadNotes(ctx: LedgerCtx, ledger: LedgerType, periods: { year: number; month: number }[]) {
+  const reports = await db.monthlyReport.findMany({
+    where: { accountId: ctx.accountId, ledgerType: ledger, orgUnitId: ctx.scopeOrgUnitId, OR: periods.map((p) => ({ year: p.year, month: p.month })) },
+    include: { notes: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] } },
+  });
+  return periods.map((p) => {
+    const r = reports.find((x) => x.year === p.year && x.month === p.month);
+    const by: NotesByKind = { KORMOSUCHI: [], PORAMORSHO: [], SIDDHANTO: [] };
+    for (const n of r?.notes ?? []) by[n.kind].push({ id: n.id, content: n.content, sortOrder: n.sortOrder });
+    return { year: p.year, month: p.month, notes: by };
+  });
+}

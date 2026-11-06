@@ -32,6 +32,9 @@ const ACTION_LABEL: Record<string, string> = {
   "session.update": "সেশন সংশোধন",
   "session.delete": "সেশন মুছে ফেলা",
   "attendance.save": "উপস্থিতি গ্রহণ",
+  "note.create": "রিপোর্টে নোট যুক্ত",
+  "note.update": "রিপোর্টের নোট সংশোধন",
+  "note.delete": "রিপোর্টের নোট মুছে ফেলা",
 };
 
 export async function getDashboard(ctx: AuthContext) {
@@ -50,7 +53,7 @@ export async function getDashboard(ctx: AuthContext) {
     db.auditLog.findMany({
       where: {
         accountId: ctx.accountId,
-        action: { notIn: ["auth.login", "member.export", "import.preview", "programme.reorder"] },
+        action: { notIn: ["auth.login", "member.export", "import.preview", "programme.reorder", "report.export"] },
         ...(ctx.role === "ACCOUNT_OWNER" ? {} : { userId: ctx.userId }),
       },
       orderBy: { createdAt: "desc" },

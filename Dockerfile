@@ -28,7 +28,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && apt-get clean && rm -rf /var/lib/apt/lists/* \
   && groupadd --system app && useradd --system --gid app --home /app app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Headless Chromium (+ its system libraries) for PDF reports. The version is pinned
+# to the playwright-core in package.json so the browser build matches.
+RUN npx -y playwright-core@1.63.0 install --with-deps chromium-headless-shell \
+  && chmod -R o+rx /ms-playwright \
+  && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=app:app /app/.next/standalone ./
 COPY --from=builder --chown=app:app /app/.next/static ./.next/static
 USER app

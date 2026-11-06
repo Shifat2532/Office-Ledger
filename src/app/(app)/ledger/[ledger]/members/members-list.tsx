@@ -358,7 +358,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
 function MenuLink({ href, icon, children, download }: { href: string; icon: React.ReactNode; children: React.ReactNode; download?: boolean }) {
   const cls = "flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100";
   return download ? (
-    <a href={href} className={cls} role="menuitem" download>
+    <a href={href} className={cls} role="menuitem">
       {icon} {children}
     </a>
   ) : (
