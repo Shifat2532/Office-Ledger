@@ -15,7 +15,7 @@ beforeEach(async () => {
   const { resetRateLimits } = await import("@/server/rate-limit");
   resetRateLimits();
   await db.$executeRawUnsafe(`
-    TRUNCATE TABLE "audit_logs", "notes", "attendance", "monthly_reports", "programme_sessions",
+    TRUNCATE TABLE "audit_logs", "notes", "attendance_events", "attendance", "monthly_reports", "programme_sessions",
       "history_corrections", "programmes", "member_assignments", "members", "persons", "import_batches", "auth_sessions", "users",
       "org_unit_closure", "org_units", "accounts" RESTART IDENTITY CASCADE`);
 });

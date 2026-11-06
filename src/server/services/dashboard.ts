@@ -31,6 +31,7 @@ const ACTION_LABEL: Record<string, string> = {
   "session.create": "নতুন সেশন",
   "session.update": "সেশন সংশোধন",
   "session.delete": "সেশন মুছে ফেলা",
+  "attendance.save": "উপস্থিতি গ্রহণ",
 };
 
 export async function getDashboard(ctx: AuthContext) {
@@ -84,6 +85,7 @@ function describe(action: string, after: unknown, before: unknown): string | nul
   if (action === "programme.update" && a && b) return b.name !== a.name ? `${String(b.name)} → ${String(a.name)}` : String(a.name ?? "");
   if (action === "programme.delete" && b) return String(b.name ?? "");
   if (action === "session.create" && a) return `${String(a.programme ?? "")} · ${String(a.heldOn ?? "")}`;
+  if (action === "attendance.save" && a) return `${String(a.programme ?? "")} · ${String(a.heldOn ?? "")} · ${String(a.changed ?? "")}টি পরিবর্তন`;
   if (action === "import.confirm" && a) return `নতুন ${String(a.created)}, সংশোধন ${String(a.updated)}`;
   return null;
 }

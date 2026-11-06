@@ -75,3 +75,41 @@
 **Tested**: 89 Vitest tests (15 new for Phase 3: catalogue, rename-safety, archive/delete/restore, sessions, lock, permissions, the dormant correction gate, HTTP). Browser E2E `e2e/programmes.e2e.cjs` passes on desktop (1366px) and mobile (390px). The Phase 2 E2E suite was re-run as regression.
 
 **Not yet**: attendance sheet (Phase 4); reports and PDF (Phase 5).
+
+## Phase 4: Attendance System ✅
+
+**Built**
+- **Attendance sheet modelled on the paper "কার্য বিবরণী":**
+  - Header with branch, month, programme, date, unit and total count.
+  - Names grouped by unit with counts, continuous serial numbers, and totals at the bottom.
+  - Grouping options: unit-wise, থানা-wise, ওয়ার্ড-wise, উপশাখা-wise, or everyone.
+- **Status buttons** P / ছুটি / অনুপস্থিত / লেট, one tap each. Taps save automatically. Each row has a clear (×) button back to unmarked and a per-cell change-history button.
+- **Summary cards:** total, present (incl. late), late, leave, absent and unmarked, updated live. The rule `total = present + leave + absent + unmarked` always holds.
+- **Search, filters and bulk actions:**
+  - Search by name or ID; filter by unit or group and by status.
+  - Bulk set for selected or all visible rows.
+  - "Mark the rest absent" in one click.
+- **One status per person per session**, enforced by a DB unique constraint and the service.
+- **Concurrency safety:** per-cell versions from a global sequence, row locks and insert-conflict handling. A stale write comes back as a highlighted conflict with the latest value; nothing is silently lost.
+- **Audit history:** an append-only `attendance_events` table filled by a DB trigger (from → to, by whom, when), plus summary audit logs.
+- **Scope:** a thana admin sees and marks only their part of a shakha-wide session. Other accounts get 404.
+- **Monthly view:**
+  - Person × session matrix, like the paper form, with "প্রোগ্রামের তারিখ" and "মোট উপস্থিতি" rows.
+  - Per-person totals and an overall summary.
+  - Joining date and transfers respected (cells before joining show "—").
+  - Legend and programme filter.
+- **Locks:** past months are read-only and future sessions can't be marked yet.
+
+**Tested**
+- 105 Vitest tests, 16 of them new for attendance. They cover counting, upsert and clear, the audit trail and append-only rule, stale and parallel concurrency including the clear-and-remark (ABA) case, the roster under joining, deactivation and transfer, locks, scope and isolation, DB integrity triggers, 405-row bulk speed, the monthly matrix totals, and HTTP.
+- Browser E2E `e2e/attendance.e2e.cjs` with 480 people on desktop and mobile:
+  - The sheet opens in about 0.3 s and click-to-highlight takes under 10 ms.
+  - Bulk actions work.
+  - Totals still reconcile after a page reload.
+  - Two admins working at the same time lose nothing.
+  - The change history dialog works.
+  - The monthly matrix renders.
+  - Mobile has no horizontal page scroll.
+- The Phase 2 and Phase 3 E2E suites were re-run as regression.
+
+**Moved to Phase 5 (as agreed)**: কর্মসূচি / পরামর্শ / সিদ্ধান্ত, PDF and Excel report export, and the multi-month report.

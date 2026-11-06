@@ -90,9 +90,17 @@ export function SessionsView({ ledger }: { ledger: LedgerKey }) {
           <h1 className="text-2xl font-semibold">উপস্থিতি গ্রহণ — প্রোগ্রাম সেশন</h1>
           <p className="text-sm text-slate-500">বছর, মাস ও প্রোগ্রাম নির্বাচন করুন। একটি প্রোগ্রাম একই মাসে একাধিকবার (ভিন্ন তারিখে) আয়োজন করা যায়।</p>
         </div>
+        <div className="flex gap-2">
+        <Link
+          href={`${ledgerPath(ledger)}/monthly?year=${year}&month=${month}${programmeId ? `&programme=${programmeId}` : ""}`}
+          className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          মাসিক ভিউ
+        </Link>
         <Button onClick={() => setDialog({ kind: "new" })} disabled={!units || !activeProgrammes.length || data?.locked}>
           <CalendarPlus className="size-4" /> নতুন সেশন
         </Button>
+        </div>
       </div>
 
       <Card className="p-3">
@@ -162,9 +170,12 @@ export function SessionsView({ ledger }: { ledger: LedgerKey }) {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      <Button size="sm" variant="outline" disabled title="উপস্থিতি শীট Phase 4-এ চালু হবে">
-                        <ClipboardCheck className="size-4" /> উপস্থিতি শীট (Phase 4)
-                      </Button>
+                      <Link
+                        href={`${ledgerPath(ledger)}/sessions/${s.id}`}
+                        className="inline-flex h-8 items-center gap-2 rounded-lg bg-brand-700 px-3 text-sm font-medium text-white hover:bg-brand-800"
+                      >
+                        <ClipboardCheck className="size-4" /> {s.locked ? "শীট দেখুন" : "উপস্থিতি শীট"}
+                      </Link>
                       {s.canManage && (
                         <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", session: s })} aria-label="সেশন সম্পাদনা">
                           <Pencil className="size-4" />

@@ -321,6 +321,10 @@ model Attendance {
   /// The member's org unit at the time of the session (history-proof).
   orgUnitIdSnapshot  String           @db.Uuid
   recordedById       String?          @db.Uuid
+  updatedById        String?          @db.Uuid
+  /// Optimistic-concurrency token from a global sequence: never reused, so a
+  /// cleared-then-re-marked cell can't be mistaken for the version a client saw.
+  version            BigInt           @default(autoincrement())
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
@@ -432,4 +436,21 @@ model HistoryCorrection {
 
   @@index([accountId, status])
   @@map("history_corrections")
+}
+
+/// Append-only history of every attendance change. Written by a database
+/// trigger on `attendance`, so no code path can change attendance silently.
+model AttendanceEvent {
+  id          BigInt            @id @default(autoincrement())
+  accountId   String            @db.Uuid
+  sessionId   String            @db.Uuid
+  memberId    String            @db.Uuid
+  fromStatus  AttendanceStatus?
+  toStatus    AttendanceStatus?
+  changedById String?           @db.Uuid
+  changedAt   DateTime          @default(now())
+
+  @@index([sessionId, memberId, changedAt])
+  @@index([accountId, changedAt])
+  @@map("attendance_events")
 }

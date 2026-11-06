@@ -149,6 +149,40 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   The date and unit can't change once attendance exists. Sessions with attendance
   can't be deleted.
 
+## Attendance
+
+* **Roster** of a session (date d, unit U) for a user with scope S: memberships of the
+  session's ledger active on d (`joiningDate ≤ d ≤ leftDate`) whose assignment on d lies in
+  subtree(U) ∩ subtree(S). A thana admin therefore marks only their own part of a
+  shakha-wide session. A roster member without a row is **unmarked**.
+* **Counting:** present = PRESENT + LATE, and late is also shown separately. For every
+  session, row and month: `total = present + leave + absent + unmarked`, so nothing is
+  counted twice.
+* **Concurrency:** the client sends, per cell, the `version` it last saw (null if unmarked).
+  Rows are locked with `SELECT … FOR UPDATE`. A mismatch is returned as a *conflict* with
+  the current value instead of overwriting it. Inserts use `ON CONFLICT DO NOTHING`, so two
+  simultaneous first-marks can't both win. Versions come from one global sequence and are
+  never reused, so a cell that was cleared and re-marked can't match an old version.
+  Independent cells never conflict.
+* **Audit:** the `attendance_record_event` trigger writes every insert, update and delete
+  to `attendance_events`, attributed through the transaction-local `app.user_id`. Another
+  trigger makes that table append-only. Each save also writes a summary `audit_logs` row.
+* **Integrity (DB):** the same account and ledger, the membership active on the session
+  date, the unit snapshot equal to the assignment on that date, and (session, member)
+  immutable and unique.
+* **Locks:** sessions in locked months are read-only. Future sessions can't be marked
+  until their date.
+* **UI performance:** rows are memoised components. Clicks update the screen
+  immediately and are batched to the server (350 ms debounce, serialized requests).
+  Long sections use `content-visibility: auto`. A background refresh every 20 s picks up
+  other admins' changes and never overwrites pending edits. Measured with 480 people:
+  the sheet opens in about 0.3 s, click-to-highlight takes under 10 ms, and saving 405
+  cells in one request takes about 0.35 s.
+* **Monthly matrix:** rows are people (grouped by unit, thana or ward, as on the paper
+  form), columns are the month's sessions. Header rows show "প্রোগ্রামের তারিখ" and
+  "মোট উপস্থিতি". Cells are a status, `·` unmarked, `—` not applicable (before joining, or
+  not in that session's unit), or blank for a future session.
+
 ## History lock & future corrections
 
 `src/server/services/history-policy.ts` is the single source of truth:
