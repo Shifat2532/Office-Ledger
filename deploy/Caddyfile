@@ -1,0 +1,39 @@
+# Office Ledger — Caddy reverse proxy (automatic HTTPS with Let's Encrypt).
+# Install as /etc/caddy/Caddyfile and set the domain in /etc/caddy/office-ledger.env:
+#   DOMAIN=ledger.example.org
+#   ACME_EMAIL=you@example.org
+# See docs/DEPLOYMENT.md §6.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	# The app runs on localhost only (APP_BIND=127.0.0.1); Caddy is the only way in.
+	# No active health check on purpose: with a single upstream, taking it "out of
+	# rotation" only turns a partial problem into a full outage. /api/health is for
+	# Docker and an external uptime monitor (docs/DEPLOYMENT.md §15).
+	reverse_proxy 127.0.0.1:3000
+
+	# Excel imports are at most 5 MB; allow a little overhead, refuse anything larger.
+	request_body {
+		max_size 6MB
+	}
+
+	encode zstd gzip
+
+	header {
+		# HTTPS only for a year, including subdomains. The app already sends CSP,
+		# X-Frame-Options, nosniff, Referrer-Policy and Permissions-Policy.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+	}
+
+	log {
+		output file /var/log/caddy/office-ledger.log {
+			roll_size 10MiB
+			roll_keep 10
+		}
+		format json
+	}
+}

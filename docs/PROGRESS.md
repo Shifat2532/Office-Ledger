@@ -268,3 +268,35 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
   - the same 6 suites against the rebuilt Docker image: 156 checks
   - integrity checks OK
 - **History:** the 11 locked months of the perf DB have identical fingerprints at the start and end of the step. All their history events date from seeding.
+
+### Step 8: Deployment preparation ✅ (guide: [`DEPLOYMENT.md`](DEPLOYMENT.md), checklist: [`DEPLOYMENT-CHECKLIST.md`](DEPLOYMENT-CHECKLIST.md))
+- **`GET /api/health`:**
+  - Covers the app, the database (2 s timeout) and migrations (running → 200 "running", failed → 503).
+  - Reveals no details and is not cached. Used by the Docker HEALTHCHECK.
+  - `APP_VERSION` shows the deployed commit.
+- **Compose:**
+  - `APP_ORIGIN` is required and `COOKIE_SECURE` defaults to true.
+  - Images are tagged by commit; log rotation added.
+  - `backup-pre-migrate` makes a **verified backup mandatory before every migration**. If it fails, the migration does not run.
+- **`scripts/ops/` (all tested in an isolated staging deployment):**
+  - `check-env.sh`: rejects dev credentials and insecure settings.
+  - `deploy.sh`: the running app is untouched if the backup or a migration fails.
+  - `rollback.sh`: refuses when the database has a migration unknown to the target version.
+  - `pg-backup.sh`: verified dump, sha256, 0600/0700 permissions, retention by class.
+  - `restore-verify.sh`: throw-away database, integrity check, locked-month fingerprint comparison, leaves nothing behind.
+  - `restore.sh`: never drops data; `--to-version` option.
+- **`deploy/`:** `Caddyfile` (HTTPS, HSTS, 6 MB body limit, deliberately no active health check), cron and logrotate files.
+- **Staging test** (5,000 people, 11 locked months, Caddy HTTPS): first deploy, failed-backup deploy, normal deploy, simple rollback, migration rollback (refused), `restore.sh --to-version`, failed migration and `migrate resolve`, DB outage, cron-like backup, retention, sign-up closing, E2E through HTTPS (84 checks).
+  - **History unchanged:** all 11 locked-month fingerprints and all row counts were identical after restore. Members, transfers, promotions, attendance, notes and audit all came back.
+- **Defects found by the staging test and fixed:**
+  1. A failed backup took the app down, because `compose up` recreated it first.
+  2. The `current` tag moved before the migration had succeeded.
+  3. Restoring re-applied the newer migration (`--to-version` added).
+  4. The cron backup could recreate the database container (`--no-deps`).
+  5. `deploy.sh` under sudo failed on git "dubious ownership".
+  6. Health reported 503 while a migration was running.
+  7. Caddy's active health check would have turned a failed migration into a full outage.
+  8. `restore-verify.sh` leaked a full database copy as an anonymous Docker volume on every run.
+- **DB roles:** the app currently connects as a PostgreSQL superuser. Separation is proposed in [`DB-ROLES.md`](DB-ROLES.md) and **not implemented, pending approval**.
+- **Not testable in the sandbox:** apt install on a real Ubuntu VPS, Let's Encrypt, ufw, off-site backup copies.
+- **Regression:** tsc and ESLint clean, 148/148 Vitest.

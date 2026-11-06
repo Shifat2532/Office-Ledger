@@ -28,8 +28,10 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && apt-get clean && rm -rf /var/lib/apt/lists/* \
   && groupadd --system app && useradd --system --gid app --home /app app
+# Version shown by /api/health (set by scripts/ops/deploy.sh to the git commit).
+ARG APP_VERSION=dev
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
-    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright APP_VERSION=${APP_VERSION}
 # Headless Chromium (+ its system libraries) for PDF reports. The version is pinned
 # to the playwright-core in package.json so the browser build matches.
 RUN npx -y playwright-core@1.63.0 install --with-deps chromium-headless-shell \
@@ -43,6 +45,7 @@ COPY --from=builder --chown=app:app /app/.next/static ./.next/static
 COPY --from=builder --chown=app:app /app/scripts ./scripts
 USER app
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# Healthy = app up, database reachable, no failed/unfinished migration (see /api/health).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "server.js"]

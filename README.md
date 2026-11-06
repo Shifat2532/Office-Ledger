@@ -76,35 +76,27 @@ BASE_URL=http://localhost:3000 npm run e2e:responsive   # 390/768/1024/1366/1920
 
 ## Deployment (VPS with Docker Compose)
 
+Step-by-step Ubuntu guide: **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
+Go-live checklist: [`docs/DEPLOYMENT-CHECKLIST.md`](docs/DEPLOYMENT-CHECKLIST.md).
+
 ```bash
-cp .env.docker.example .env.docker     # set a strong POSTGRES_PASSWORD, APP_ORIGIN, COOKIE_SECURE=true
-docker compose --env-file .env.docker up -d --build
+cp .env.docker.example .env.docker && chmod 600 .env.docker   # fill in (openssl rand -hex 24 …)
+sudo scripts/ops/check-env.sh .env.docker     # refuses dev credentials / insecure settings
+sudo scripts/ops/deploy.sh                    # build → verified backup → migrate → switch app → health
 ```
 
-Compose starts three services:
+| Script (`scripts/ops/`) | Purpose |
+|---|---|
+| `check-env.sh` | Production environment preflight |
+| `deploy.sh` | Deploy the checked-out commit. Images are tagged with the commit. If the backup or a migration fails, the running app is left untouched |
+| `rollback.sh [VERSION]` | Switch back to an earlier image. Refuses when the database has a migration the old version does not know |
+| `pg-backup.sh` | Verified `pg_dump` with checksum and retention. Runs before every migration and from cron: `docker compose --env-file .env.docker run --rm --no-deps backup` |
+| `restore-verify.sh DUMP` | Restore into a throw-away database and compare integrity and locked-month fingerprints with the live one. Production is not touched |
+| `restore.sh [--to-version V] DUMP` | Disaster recovery. The current database is renamed and kept, never dropped |
 
-1. `db`: PostgreSQL 16 with a named volume `pgdata`, not exposed to the host.
-2. `migrate`: a one-shot job that runs `prisma migrate deploy`.
-3. `app`: the Next.js server on `127.0.0.1:3000`. It starts only after the migration succeeds.
-
-Put a TLS reverse proxy in front of it, for example Caddy:
-
-```
-ledger.example.org {
-    reverse_proxy 127.0.0.1:3000
-}
-```
-
-**Memory:** a PDF with `PDF_MAX_PAGES=200` uses up to ~2.1 GB in the container (measured in the Docker test).
-Use a server with at least 4 GB of RAM (8 GB recommended). On a 2 GB server set `PDF_MAX_PAGES=60`.
-If the PDF renderer runs out of memory, the user gets a clear message and the app keeps running.
-See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
-
-**Updating:** run `git pull && docker compose --env-file .env.docker up -d --build`.
-New migrations are applied automatically.
-
-**Backups:** run
-`docker compose exec db pg_dump -U ledger office_ledger | gzip > backup-$(date +%F).sql.gz`.
+- **Health:** `GET /api/health` returns 200 when the app is up, the database is reachable and no migration has failed (a migration still running reports `running`, also 200). Otherwise it returns 503 and reveals no details. Docker and external uptime monitors use it.
+- **Memory:** a PDF with `PDF_MAX_PAGES=200` uses up to ~2.1 GB in the container. Use at least 4 GB RAM (8 GB recommended), or `PDF_MAX_PAGES=60` on 2 GB. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+- **Database roles:** separating the database owner from the app user is proposed, not implemented. See [`docs/DB-ROLES.md`](docs/DB-ROLES.md).
 
 ## Forgotten password (server operator)
 

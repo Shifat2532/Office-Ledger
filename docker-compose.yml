@@ -1,10 +1,42 @@
-# Office Ledger — production-style stack (app + PostgreSQL).
-#   cp .env.docker.example .env.docker   # then edit the secrets
-#   docker compose --env-file .env.docker up -d --build
+# Office Ledger — production stack (PostgreSQL + mandatory pre-migration backup +
+# migration job + app). See docs/DEPLOYMENT.md. Normally driven by scripts/ops/deploy.sh:
+#   cp .env.docker.example .env.docker   # fill in, chmod 600
+#   scripts/ops/deploy.sh                # check env → build → backup → migrate → start → health
+#
+# Order on every `up`: db (healthy) → backup-pre-migrate (verified dump) → migrate → app.
+# A migration can therefore never run without a fresh, verified backup.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-backup: &backup
+  image: postgres:16-alpine
+  restart: "no"
+  logging: *logging
+  environment:
+    PGHOST: db
+    PGUSER: ${POSTGRES_USER:-ledger}
+    PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    PGDATABASE: ${POSTGRES_DB:-office_ledger}
+    BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-14}
+    BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-8}
+    BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-12}
+    BACKUP_KEEP_PREMIGRATE: ${BACKUP_KEEP_PREMIGRATE:-10}
+  volumes:
+    - ./scripts/ops:/ops:ro
+    - ${BACKUP_DIR:-./backups}:/backups
+  # The postgres image declares a data VOLUME that the backup tool never uses; a tmpfs
+  # keeps Docker from leaving an anonymous volume behind for every backup container.
+  tmpfs: [/var/lib/postgresql/data]
+  depends_on:
+    db: { condition: service_healthy }
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-office_ledger}
       POSTGRES_USER: ${POSTGRES_USER:-ledger}
@@ -18,21 +50,41 @@ services:
       retries: 10
     # Intentionally not published to the host; only the app network reaches it.
 
+  # Verified pg_dump before every migration run (fails → migration and app do not start).
+  backup-pre-migrate:
+    <<: *backup
+    entrypoint: ["sh", "/ops/pg-backup.sh", "pre-migrate"]
+
+  # Scheduled backups (cron, see deploy/office-ledger.cron):
+  #   docker compose --env-file .env.docker run --rm --no-deps backup
+  backup:
+    <<: *backup
+    profiles: ["tools"]
+    entrypoint: ["sh", "/ops/pg-backup.sh"]
+    command: ["scheduled"]
+
   migrate:
+    image: office-ledger-migrate:${APP_VERSION:-current}
     build: { context: ., target: migrate }
+    restart: "no"
+    logging: *logging
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-ledger}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-office_ledger}?schema=public
     depends_on:
       db: { condition: service_healthy }
-    restart: "no"
+      backup-pre-migrate: { condition: service_completed_successfully }
 
   app:
-    build: { context: ., target: runner }
+    image: office-ledger:${APP_VERSION:-current}
+    build: { context: ., target: runner, args: { APP_VERSION: "${APP_VERSION:-dev}" } }
     restart: unless-stopped
+    logging: *logging
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-ledger}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-office_ledger}?schema=public
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Required: the public https:// URL users open (CSRF origin check).
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN (e.g. https://ledger.example.org)}
+      # Secure cookies by default; only set false for a local http:// test.
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-7}
       # Public sign-up is disabled unless explicitly set to "true".
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}

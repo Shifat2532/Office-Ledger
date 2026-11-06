@@ -12,3 +12,7 @@ next-env.d.ts
 docs/reference/
 *.log
 e2e/.output/
+
+# Deployment state and database backups (never commit)
+/backups/
+/.deploy/

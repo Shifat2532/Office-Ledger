@@ -12,3 +12,5 @@ coverage
 scripts/perf
 e2e/.output
 test-results
+backups
+.deploy
