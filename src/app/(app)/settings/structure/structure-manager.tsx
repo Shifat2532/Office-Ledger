@@ -113,14 +113,14 @@ export function StructureManager() {
           <Badge tone={u.level === "SHAKHA" ? "brand" : u.level === "THANA" ? "sky" : u.level === "WARD" ? "amber" : "slate"}>
             {LEVEL_LABEL[u.level]}
           </Badge>
-          <span className={cn("min-w-0 flex-1 break-words text-sm font-medium", isRoot && "text-base")}>{u.name}</span>
+          <span className={cn("min-w-0 flex-1 basis-36 break-words text-sm font-medium", isRoot && "text-base")}>{u.name}</span>
           {u.archivedAt && <Badge tone="rose">আর্কাইভ</Badge>}
           {u.memberCount > 0 && (
             <span className="flex items-center gap-1 text-xs text-slate-500" title="সরাসরি যুক্ত সক্রিয় জনশক্তি">
               <Users className="size-3.5" /> {toBnDigits(u.memberCount)}
             </span>
           )}
-          <div className="flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-1">
             {u.archivedAt ? (
               <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "restore", unit: u })}>
                 <RotateCcw className="size-4" /> <span className="hidden sm:inline">পুনরুদ্ধার</span>

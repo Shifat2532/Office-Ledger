@@ -20,16 +20,16 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
     { href: `${base}/multi-month`, label: "একাধিক মাসের রিপোর্ট", icon: FileStack },
   ];
   return (
-    <aside className="lg:w-60 lg:shrink-0">
-      <p className="mb-2 hidden px-3 text-xs font-semibold tracking-wide text-slate-500 lg:block">{label} লেজার</p>
-      <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0" aria-label={`${label} লেজার মেনু`}>
+    <aside className="xl:w-60 xl:shrink-0">
+      <p className="mb-2 hidden px-3 text-xs font-semibold tracking-wide text-slate-500 xl:block">{label} লেজার</p>
+      <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:mx-0 xl:flex-col xl:overflow-visible xl:px-0" aria-label={`${label} লেজার মেনু`}>
         {items.map((it) => (
           <Link
             key={it.href}
             href={it.href}
             className={cn(
               "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap",
-              pathname.startsWith(it.href) ? "bg-brand-700 text-white" : "bg-white text-slate-700 hover:bg-slate-100 lg:bg-transparent",
+              pathname.startsWith(it.href) ? "bg-brand-700 text-white" : "bg-white text-slate-700 hover:bg-slate-100 xl:bg-transparent",
             )}
           >
             <it.icon className="size-4" aria-hidden /> {it.label}

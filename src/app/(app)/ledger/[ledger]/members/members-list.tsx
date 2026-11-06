@@ -85,15 +85,29 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
 
   // debounce search → URL
   const first = useRef(true);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
     const t = setTimeout(() => setParams({ q: search.trim() || null }), 350);
+    searchTimer.current = t;
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
+  // A pending search update must not override a link the user has just followed
+  // anywhere on the page (a member, the ledger menu, the sidebar): its router.replace
+  // would win over a navigation that has not finished yet and send the user back here.
+  useEffect(() => {
+    const cancel = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      // Downloads (/api/…) keep the user on this page, so the search still has to apply.
+      if (searchTimer.current && a && !a.hasAttribute("download") && !a.getAttribute("href")!.startsWith("/api/")) clearTimeout(searchTimer.current);
+    };
+    document.addEventListener("click", cancel, true);
+    return () => document.removeEventListener("click", cancel, true);
+  }, []);
 
   const levels = levelsFrom(scopeLevel);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;

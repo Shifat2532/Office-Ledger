@@ -56,7 +56,8 @@ npm run build       # production build
 
 # Browser E2E (needs a running server + Playwright/Chromium)
 npm run build && npm start &
-BASE_URL=http://localhost:3000 npm run e2e   # runs every e2e/*.e2e.cjs suite
+BASE_URL=http://localhost:3000 npm run e2e   # functional suites (ledger, programmes, attendance, reports, security)
+BASE_URL=http://localhost:3000 npm run e2e:responsive   # 390/768/1024/1366/1920 px, ~15 min; screenshots in e2e/.output/responsive/
 ```
 
 ## Environment variables

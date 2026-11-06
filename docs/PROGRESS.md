@@ -228,3 +228,27 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
   - No sandbox proxy settings or CA left behind.
   - Runs as the non-root user `app`.
 - **Regression:** typecheck, lint, 142/142 Vitest.
+
+### Step 6: Responsive testing ✅
+- **New suite:** `e2e/responsive.e2e.cjs` (`npm run e2e:responsive`) covers 24 pages and flows at 390, 768, 1024, 1366 and 1920 px.
+  - **Interactions, not screenshots alone:**
+    - menu drawer / sidebar, and the horizontal ledger menu (last item reachable)
+    - search and filters; add-member modal (fits the screen, save works); programme and session modals
+    - tapping a status on the attendance sheet (saved)
+    - horizontal scroll of the report matrix; adding a note
+    - PDF and Excel downloads (file type checked); PDF preview panning; multi-month toggle
+    - password field, signup wizard
+  - **Measured on every page:**
+    - page-level horizontal overflow
+    - controls outside the viewport
+    - clipped text, and Bangla words squeezed into narrow columns
+    - console errors, failed requests, HTTP ≥ 400
+  - **Data:**
+    - **Small dataset:** a separate `office_ledger_responsive` DB.
+    - **Large dataset:** the read-only perf DB (5,000 people, 4,362-row matrix).
+- **Problems found and fixed** (CSS/UI only, no logic or schema change):
+  1. **1024 px:** the app sidebar and the ledger sidebar both appeared at `lg`, leaving ~440 px for content. Summary cards and notes were squeezed into 41–55 px. The ledger menu is now a vertical sidebar only from `xl` (1280 px), so the content gets ~704 px.
+  2. **390 px structure page:** unit names broke in the middle of Bangla words (35 px column). The name now gets a base width and the action buttons wrap instead.
+  3. **Phones, report matrix:** the sticky unit column took ~60 % of the screen and the person's name scrolled away. Below `sm`, the name column is now sticky (max 10rem, wraps at word boundaries) and the unit column is narrow.
+  4. **Member list (all viewports):** opening a member within 350 ms of typing in the search box could send the user back to the list when the server was slow. The debounced `router.replace` overrode the navigation; reproduced 4/4 with a 1 s slower detail page. A pending search update is now cancelled when a link is followed (0/4). A regression check was added.
+- **Result:** 120/120 page checks pass, no warnings. Regression: typecheck, lint, 142/142 Vitest, and all 5 functional E2E suites.

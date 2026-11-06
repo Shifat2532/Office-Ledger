@@ -8,7 +8,7 @@ export default async function LedgerLayout({ children, params }: { children: Rea
   const ledger = ledgerFromSlug((await params).ledger);
   if (!ledger || !ledgersForLevel(auth.scopeLevel).includes(ledger)) notFound();
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4 lg:flex-row lg:gap-6">
+    <div className="mx-auto flex max-w-7xl flex-col gap-4 xl:flex-row xl:gap-6">
       <LedgerNav ledger={ledger} />
       <div className="min-w-0 flex-1">{children}</div>
     </div>

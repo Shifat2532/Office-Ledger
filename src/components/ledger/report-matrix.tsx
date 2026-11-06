@@ -54,6 +54,14 @@ export function UnitFilterSelect({ units, value, onChange }: { units: UnitInfo[]
   );
 }
 
+/*
+ * Phones (< sm): the person's name stays visible while the session columns scroll
+ * (sticky, wrapped at word boundaries); the group column scrolls away and is kept
+ * narrow. From sm up the group column is the sticky one, as before.
+ */
+const GROUP_CELL = "max-w-28 border border-slate-200 px-2 sm:sticky sm:left-0 sm:z-10 sm:max-w-none";
+const NAME_CELL = "sticky left-0 z-10 max-w-40 border border-slate-200 px-2 sm:static sm:max-w-none sm:whitespace-nowrap";
+
 function CellView({ c }: { c: MatrixCell }) {
   if (c === null) return <span className="text-slate-300">—</span>;
   if (c === "F") return <span className="text-slate-300"> </span>;
@@ -99,8 +107,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
         <thead>
           {multi && (
             <tr className="bg-slate-100 text-xs text-slate-700">
-              {hasGroup && <th rowSpan={rs} className="sticky left-0 z-10 border border-slate-200 bg-slate-50 px-2 py-2">{groupLabelHeader(groupLevel)}</th>}
-              <th rowSpan={rs} className="border border-slate-200 bg-slate-50 px-2 py-2 text-left">{label}দের নাম</th>
+              {hasGroup && <th rowSpan={rs} className={cn(GROUP_CELL, "bg-slate-50 py-2")}>{groupLabelHeader(groupLevel)}</th>}
+              <th rowSpan={rs} className={cn(NAME_CELL, "bg-slate-50 py-2 text-left")}>{label}দের নাম</th>
               {monthSpans.map((m) => (
                 <th key={m.key} colSpan={m.n} className="border border-slate-200 px-2 py-1" data-testid="month-header">
                   {m.label}
@@ -114,8 +122,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
             </tr>
           )}
           <tr className="bg-slate-50 text-xs text-slate-600">
-            {!multi && hasGroup && <th className="sticky left-0 z-10 border border-slate-200 bg-slate-50 px-2 py-2">{groupLabelHeader(groupLevel)}</th>}
-            {!multi && <th className="border border-slate-200 px-2 py-2 text-left">{label}দের নাম</th>}
+            {!multi && hasGroup && <th className={cn(GROUP_CELL, "bg-slate-50 py-2")}>{groupLabelHeader(groupLevel)}</th>}
+            {!multi && <th className={cn(NAME_CELL, "bg-slate-50 py-2 text-left")}>{label}দের নাম</th>}
             {data.sessions.map((s) => (
               <th key={s.id} className="max-w-28 border border-slate-200 px-2 py-2 font-medium" data-testid="programme-header">
                 <Link href={`${ledgerPath(ledger)}/sessions/${s.id}`} className="hover:text-brand-700 hover:underline">
@@ -162,12 +170,12 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 return (
                   <tr key={r.personId} className="hover:bg-slate-50/60">
                     {hasGroup && i === 0 && (
-                      <td rowSpan={g.rows.length} className="sticky left-0 z-10 border border-slate-200 bg-white px-2 py-1 text-center text-xs font-semibold">
+                      <td rowSpan={g.rows.length} className={cn(GROUP_CELL, "bg-white py-1 text-center text-xs font-semibold")}>
                         {g.label}
                         <div className="font-normal text-slate-500">({toBnDigits(g.rows.length)})</div>
                       </td>
                     )}
-                    <td className="border border-slate-200 px-2 py-1 whitespace-nowrap">
+                    <td className={cn(NAME_CELL, "bg-white py-1")}>
                       <span className="mr-1 text-slate-400">{toBnDigits(serial)}.</span>
                       {r.name}
                     </td>
