@@ -119,6 +119,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   assert(await p.locator('text=পাতা ১ / ২').count() === 1, 'pagination shows 2 pages');
   await p.click('button[aria-label="পরের পাতা"]');
   await p.waitForSelector('text=পাতা ২ / ২');
+  await p.waitForSelector('tbody td:text-is("২৬")');
   assert((await p.locator('tbody tr').count()) === 9, 'page 2 has 9 rows');
   await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', 'WARD');
   await p.waitForSelector('text=মোট ১৯ জন');

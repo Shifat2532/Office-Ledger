@@ -5,7 +5,7 @@ import { AppError } from "../errors";
 import type { LedgerType } from "@prisma/client";
 import { ledgersForLevel } from "@/lib/org-levels";
 
-export type ScopeCtx = Pick<AuthContext, "userId" | "accountId" | "scopeOrgUnitId"> & { ip?: string | null };
+export type ScopeCtx = Pick<AuthContext, "userId" | "accountId" | "scopeOrgUnitId"> & { ip?: string | null; permissions?: string[] };
 /** Context for ledger operations: also needs the scope level to decide which ledgers are allowed. */
 export type LedgerCtx = ScopeCtx & Pick<AuthContext, "scopeLevel">;
 

@@ -14,8 +14,8 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
     { href: `${base}/members`, label: `${label} তালিকা`, icon: Users },
     { href: `${base}/by-unit`, label: "সাংগঠনিক স্তরভিত্তিক তালিকা", icon: Network },
     { href: `${base}/import`, label: "Excel Import", icon: FileSpreadsheet },
-    { label: "প্রোগ্রাম তালিকা", icon: ListChecks, soon: "Phase 3" },
-    { label: "উপস্থিতি গ্রহণ", icon: CalendarCheck, soon: "Phase 4" },
+    { href: `${base}/programmes`, label: "প্রোগ্রাম তালিকা", icon: ListChecks },
+    { href: `${base}/sessions`, label: "উপস্থিতি গ্রহণ", icon: CalendarCheck },
     { label: "মাসিক রিপোর্ট", icon: FileText, soon: "Phase 5" },
     { label: "একাধিক মাসের রিপোর্ট", icon: FileStack, soon: "Phase 5" },
   ];

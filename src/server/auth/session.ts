@@ -49,6 +49,7 @@ export type AuthContext = {
   rootLevel: OrgLevel;
   scopeOrgUnitId: string;
   scopeLevel: OrgLevel;
+  permissions: string[];
   sessionId: string;
   ip?: string | null;
 };
@@ -83,6 +84,7 @@ export async function resolveSession(token: string | undefined | null): Promise<
     rootLevel: u.account.rootLevel,
     scopeOrgUnitId: u.scopeOrgUnitId,
     scopeLevel: u.scopeUnit.level,
+    permissions: u.permissions,
     sessionId: id,
   };
 }

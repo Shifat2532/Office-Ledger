@@ -195,7 +195,7 @@ describe("database-level integrity (defence in depth)", () => {
     const a = await makeAccount();
     const w1 = await unitByName(a.accountId, "ওয়ার্ড ১");
     const m = await insertMember(a.accountId, w1.id);
-    const p = await db.programme.create({ data: { accountId: a.accountId, ledgerType: "SATHI", name: "সাথী বৈঠক" } });
+    const p = await db.programme.create({ data: { accountId: a.accountId, ledgerType: "SATHI", name: "সাথী বৈঠক", orgUnitId: a.rootUnitId } });
     const s = await db.programmeSession.create({
       data: { accountId: a.accountId, programmeId: p.id, ledgerType: "SATHI", orgUnitId: a.rootUnitId, heldOn: new Date("2026-09-05") },
     });

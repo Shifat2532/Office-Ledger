@@ -1,7 +1,8 @@
 import type { LedgerType } from "@prisma/client";
 import type { Tx } from "../db";
 import { AppError } from "../errors";
-import { monthStartISO, toDate, todayISO } from "@/lib/dates";
+import { toDate, todayISO } from "@/lib/dates";
+import { lockBoundary } from "./history-policy";
 import { toBnDigits } from "@/lib/bn";
 
 /**
@@ -53,7 +54,7 @@ export async function assertNoHistoryImpact(
     }
   }
 
-  const frozenBefore = monthStartISO(todayISO());
+  const frozenBefore = lockBoundary();
   if (from >= frozenBefore) return;
   const upper = to && to < frozenBefore ? to : null;
   const session = await tx.programmeSession.findFirst({

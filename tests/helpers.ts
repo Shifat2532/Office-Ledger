@@ -79,8 +79,8 @@ export async function insertMember(accountId: string, orgUnitId: string, name = 
 /** Creates a programme + session directly (Phase 3/4 services will replace this). */
 export async function insertSession(accountId: string, orgUnitId: string, heldOn: string, ledgerType: "SATHI" | "KORMI" | "SODOSSO" = "SATHI") {
   const name = `প্রোগ্রাম-${heldOn}-${Math.random().toString(36).slice(2, 7)}`;
-  const p = await db.programme.create({ data: { accountId, ledgerType, name } });
-  return db.programmeSession.create({ data: { accountId, programmeId: p.id, ledgerType, orgUnitId, heldOn: new Date(heldOn) } });
+  const p = await db.programme.create({ data: { accountId, ledgerType, name, orgUnitId } });
+  return db.programmeSession.create({ data: { accountId, programmeId: p.id, programmeName: name, ledgerType, orgUnitId, heldOn: new Date(heldOn) } });
 }
 
 export async function insertAttendance(sessionId: string, memberId: string, orgUnitId: string, status: "PRESENT" | "LATE" | "LEAVE" | "ABSENT" = "PRESENT") {

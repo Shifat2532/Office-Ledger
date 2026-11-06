@@ -56,3 +56,22 @@
 - Browser E2E (`e2e/ledger.e2e.cjs`), desktop 1366px plus mobile 390px. It checks there is no horizontal scroll and no console errors.
 
 **Not yet**: programme list (Phase 3), attendance (Phase 4), reports and PDF (Phase 5).
+
+## Phase 3: Programme Management ✅
+
+**Built**
+- Each ledger (সদস্য, সাথী, কর্মী) has its own programme catalogue. You can create, edit (name and description), activate/deactivate, reorder, archive, restore and delete. Delete works only when the programme has no sessions; otherwise it must be archived. Suggested names appear when the list is empty.
+- Renaming is safe for history. Sessions and attendance link to the programme by id, and each session also keeps the name it was created under. The UI shows that original name when it differs.
+- Sessions (one per occasion):
+  - The same programme can be held several times a month, each time with its own date, org unit and optional title.
+  - Duplicates on the same day and unit are blocked.
+  - Each session shows attendance counts, ready for Phase 4.
+- Year / Month / Programme selector (a reusable component). It defaults to the current year and month, has previous/next month buttons, and keeps the selection in the URL. The page shows per-programme counts for the month.
+- History lock is unchanged. Past-month sessions can't be created, edited or deleted, and they show a lock badge and banner. A session's date and unit are frozen once attendance exists.
+- Dormant historical-correction architecture: `history_corrections` table (with a four-eyes CHECK), a `users.permissions` column, and the central `history-policy.ts` gate. It is not reachable through any API, so nobody can change history yet.
+- Permissions: programme ownership by unit. A thana admin uses shakha programmes read-only, manages their own, and sees only their own subtree's sessions plus ancestor sessions (read-only). Account isolation and ledger-by-level rules are enforced in the backend, with DB triggers as a backstop.
+- Database ready for Phases 4–5: `attendance(sessionId, status)` index, session name snapshot, `monthly_reports` and `notes` tables.
+
+**Tested**: 89 Vitest tests (15 new for Phase 3: catalogue, rename-safety, archive/delete/restore, sessions, lock, permissions, the dormant correction gate, HTTP). Browser E2E `e2e/programmes.e2e.cjs` passes on desktop (1366px) and mobile (390px). The Phase 2 E2E suite was re-run as regression.
+
+**Not yet**: attendance sheet (Phase 4); reports and PDF (Phase 5).

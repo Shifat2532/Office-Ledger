@@ -59,6 +59,13 @@ enum AttendanceStatus {
   LATE
 }
 
+enum CorrectionStatus {
+  REQUESTED
+  APPROVED
+  APPLIED
+  REJECTED
+}
+
 enum NoteKind {
   KORMOSUCHI
   PORAMORSHO
@@ -83,6 +90,7 @@ model Account {
   monthlyReports MonthlyReport[]
   auditLogs      AuditLog[]
   importBatches  ImportBatch[]
+  corrections    HistoryCorrection[]
 
   @@map("accounts")
 }
@@ -97,6 +105,9 @@ model User {
   role           UserRole  @default(ACCOUNT_OWNER)
   /// The org unit this user may manage (itself + all descendants).
   scopeOrgUnitId String    @db.Uuid
+  /// Fine-grained capabilities beyond the role, e.g. "HISTORY_CORRECTION".
+  /// No API grants these yet; reserved for authorised historical corrections.
+  permissions    String[]  @default([])
   isActive       Boolean   @default(true)
   failedLogins   Int       @default(0)
   lockedUntil    DateTime?
@@ -150,6 +161,7 @@ model OrgUnit {
   scopedUsers         User[]             @relation("UserScope")
   assignments         MemberAssignment[]
   sessions            ProgrammeSession[]
+  programmes          Programme[]
   attendanceSnapshots Attendance[]
   monthlyReports      MonthlyReport[]
 
@@ -248,17 +260,25 @@ model MemberAssignment {
   @@map("member_assignments")
 }
 
+/// Programme catalogue entry, separate per ledger. Sessions reference it by id, so
+/// renaming never affects history (sessions also keep a name snapshot).
 model Programme {
-  id         String          @id @default(uuid()) @db.Uuid
-  accountId  String          @db.Uuid
-  ledgerType LedgerType
-  name       String
-  status     ProgrammeStatus @default(ACTIVE)
-  sortOrder  Int             @default(0)
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
+  id          String          @id @default(uuid()) @db.Uuid
+  accountId   String          @db.Uuid
+  ledgerType  LedgerType
+  /// Owning unit: users manage programmes owned inside their scope and can use
+  /// (read-only) programmes owned by their ancestors.
+  orgUnitId   String          @db.Uuid
+  name        String
+  description String?
+  status      ProgrammeStatus @default(ACTIVE)
+  sortOrder   Int             @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   account  Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  orgUnit  OrgUnit            @relation(fields: [orgUnitId], references: [id], onDelete: Restrict)
   sessions ProgrammeSession[]
 
   @@index([accountId, ledgerType, status])
@@ -275,6 +295,8 @@ model ProgrammeSession {
   orgUnitId   String     @db.Uuid
   heldOn      DateTime   @db.Date
   title       String?
+  /// Programme name at the time the session was created (history snapshot).
+  programmeName String   @default("")
   createdById String?    @db.Uuid
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
@@ -285,6 +307,7 @@ model ProgrammeSession {
   attendance Attendance[]
   notes      Note[]
 
+  @@unique([programmeId, orgUnitId, heldOn])
   @@index([accountId, ledgerType, heldOn])
   @@index([programmeId, heldOn])
   @@map("programme_sessions")
@@ -307,6 +330,7 @@ model Attendance {
 
   @@unique([sessionId, memberId])
   @@index([memberId])
+  @@index([sessionId, status])
   @@map("attendance")
 }
 
@@ -383,4 +407,29 @@ model AuditLog {
   @@index([accountId, createdAt])
   @@index([entity, entityId])
   @@map("audit_logs")
+}
+
+/// A request to change locked (past-month) history. Must be approved by a
+/// different user holding HISTORY_CORRECTION before any service will honour it.
+/// Not exposed through any API yet — the architecture is in place for later.
+model HistoryCorrection {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @db.Uuid
+  ledgerType    LedgerType?
+  fromDate      DateTime         @db.Date
+  toDate        DateTime         @db.Date
+  reason        String
+  status        CorrectionStatus @default(REQUESTED)
+  requestedById String           @db.Uuid
+  approvedById  String?          @db.Uuid
+  approvedAt    DateTime?
+  expiresAt     DateTime?
+  appliedAt     DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, status])
+  @@map("history_corrections")
 }

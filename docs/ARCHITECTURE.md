@@ -47,8 +47,9 @@ Prisma ORM  ──►  PostgreSQL 16  (constraints, triggers, closure table)
 | `persons` | A real person: **permanent identity** (`id` + per-account code `M-00001`), name, mobile, free-text Department/Series. Never changes on promotion or transfer. |
 | `members` | One **membership period** of a person in one ledger (`ledgerType`): `joiningDate`, `leftDate` (inclusive), `status` (ACTIVE/INACTIVE/PROMOTED), `promotedFromId`. Attendance references the membership valid at the time. |
 | `member_assignments` | Which unit a membership belonged to over time (`effectiveFrom`..`effectiveTo`, inclusive). |
-| `programmes` | Programme catalogue per account + ledger (ACTIVE / INACTIVE / ARCHIVED). |
-| `programme_sessions` | One held occurrence of a programme on a date (many per month allowed). |
+| `programmes` | Programme catalogue, **separate per ledger**. Has an owning unit (`orgUnitId`), a description, a status (ACTIVE / INACTIVE / ARCHIVED + `archivedAt`) and a `sortOrder`. |
+| `programme_sessions` | One held occurrence of a programme: date + org unit (whose members attend) + optional title, plus a `programmeName` snapshot. There can be many per month. Unique per (programme, unit, date). |
+| `history_corrections` | *Dormant.* Approved requests to change locked history (four-eyes). Not reachable through any API yet. |
 | `attendance` | Status per (session, member): PRESENT / LEAVE / ABSENT / LATE + the member's unit snapshot. No row = **not recorded**. |
 | `monthly_reports` | Per ledger + unit + month header (notes, optional lock). |
 | `notes` | কর্মসূচি / পরামর্শ / সিদ্ধান্ত items attached to a session **or** a monthly report. |
@@ -72,6 +73,11 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   **never overlap**. Memberships must belong to the person's account (composite FK).
 * `status = ACTIVE` ⇔ `leftDate IS NULL`.
 * Attendance rows can't cross accounts (trigger).
+* A session's programme must be of the same account **and ledger**, and its unit of the same account (trigger).
+  A programme's ledger and account are immutable.
+* `programmes.status = ARCHIVED` ⇔ `archivedAt IS NOT NULL`.
+* History corrections: `toDate ≥ fromDate`, the reason has at least 10 characters, the approver differs from the
+  requester, and approval fields are consistent with the status.
 * One attendance record per (session, member) (unique constraint).
 * `leftDate ≥ joiningDate`, valid assignment ranges, a note has exactly one parent.
 * Foreign keys are `RESTRICT` for anything history depends on, so a unit, member or
@@ -127,6 +133,39 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   This is enforced in the backend for every list, mutation, import and export.
 * **Uploads**: Excel only (`.xlsx` magic bytes), at most 5 MB and 5,000 rows. Import batches
   are private to the user who uploaded them and expire after 30 minutes.
+
+## Programmes & sessions
+
+* **Visibility:** a user *uses* programmes owned by any ancestor-or-self of their scope
+  unit or by any unit inside their scope. They *manage* only programmes owned inside
+  their scope. A thana admin therefore sees the shakha's programmes read-only and can
+  hold their own sessions of them.
+* **Renaming** is safe. Sessions reference the programme by id, and each session also
+  keeps the name it was created under.
+* **Deleting** is allowed only for programmes that never had a session. Otherwise the
+  programme is archived: it is hidden from new sessions but stays in history and
+  reports, and it can be restored. Inactive programmes stay listed but can't get new sessions.
+* **Sessions** can be created for the current month and later (up to one year ahead).
+  The date and unit can't change once attendance exists. Sessions with attendance
+  can't be deleted.
+
+## History lock & future corrections
+
+`src/server/services/history-policy.ts` is the single source of truth:
+
+* `lockBoundary()` is the first day of the current month (Asia/Dhaka). Anything dated
+  earlier is **locked**: no session create, move, edit or delete there, and no
+  workforce change that would alter those sessions' rosters (`history-guard.ts`).
+* `authorizeHistoricalChange()` is the only gate that could unlock a range. It requires
+  all of the following, and otherwise throws `PAST_MONTH_LOCKED`:
+  * an `APPROVED`, unexpired `history_corrections` row for the same account, ledger and covering date range;
+  * an approver different from the requester (enforced by a DB CHECK);
+  * a caller holding the `HISTORY_CORRECTION` permission in `users.permissions`;
+  * a caller who is not the approver.
+
+  Today **no API accepts a correction id and no API grants the permission**, so history
+  cannot be changed by anyone. Enabling it later means adding request/approve
+  endpoints and passing the id through, with audit logging already in place.
 
 ## Duplicate detection
 

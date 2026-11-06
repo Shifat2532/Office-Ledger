@@ -49,7 +49,7 @@ npm run build       # production build
 
 # Browser E2E (needs a running server + Playwright/Chromium)
 npm run build && npm start &
-BASE_URL=http://localhost:3000 npm run e2e
+BASE_URL=http://localhost:3000 npm run e2e   # runs every e2e/*.e2e.cjs suite
 ```
 
 ## Environment variables

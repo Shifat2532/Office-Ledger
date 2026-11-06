@@ -23,6 +23,14 @@ const ACTION_LABEL: Record<string, string> = {
   "member.promote": "পদোন্নতি",
   "member.change_ledger": "স্তর পরিবর্তন",
   "import.confirm": "Excel Import সম্পন্ন",
+  "programme.create": "নতুন প্রোগ্রাম",
+  "programme.update": "প্রোগ্রাম সংশোধন",
+  "programme.archive": "প্রোগ্রাম আর্কাইভ",
+  "programme.restore": "প্রোগ্রাম পুনরুদ্ধার",
+  "programme.delete": "প্রোগ্রাম মুছে ফেলা",
+  "session.create": "নতুন সেশন",
+  "session.update": "সেশন সংশোধন",
+  "session.delete": "সেশন মুছে ফেলা",
 };
 
 export async function getDashboard(ctx: AuthContext) {
@@ -41,7 +49,7 @@ export async function getDashboard(ctx: AuthContext) {
     db.auditLog.findMany({
       where: {
         accountId: ctx.accountId,
-        action: { notIn: ["auth.login", "member.export", "import.preview"] },
+        action: { notIn: ["auth.login", "member.export", "import.preview", "programme.reorder"] },
         ...(ctx.role === "ACCOUNT_OWNER" ? {} : { userId: ctx.userId }),
       },
       orderBy: { createdAt: "desc" },
@@ -72,6 +80,10 @@ function describe(action: string, after: unknown, before: unknown): string | nul
   if (action === "member.update" && a) return String(a.name ?? "");
   if (action === "member.transfer" && a && b) return `${String(b.unitPath ?? "")} → ${String(a.unitPath ?? "")}`;
   if (action === "member.bulk_create" && a) return `${String(a.count ?? "")} জন`;
+  if ((action === "programme.create" || action === "programme.archive" || action === "programme.restore") && a) return String(a.name ?? "");
+  if (action === "programme.update" && a && b) return b.name !== a.name ? `${String(b.name)} → ${String(a.name)}` : String(a.name ?? "");
+  if (action === "programme.delete" && b) return String(b.name ?? "");
+  if (action === "session.create" && a) return `${String(a.programme ?? "")} · ${String(a.heldOn ?? "")}`;
   if (action === "import.confirm" && a) return `নতুন ${String(a.created)}, সংশোধন ${String(a.updated)}`;
   return null;
 }
