@@ -300,3 +300,33 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
 - **DB roles:** the app currently connects as a PostgreSQL superuser. Separation is proposed in [`DB-ROLES.md`](DB-ROLES.md) and **not implemented, pending approval**.
 - **Not testable in the sandbox:** apt install on a real Ubuntu VPS, Let's Encrypt, ufw, off-site backup copies.
 - **Regression:** tsc and ESLint clean, 148/148 Vitest.
+
+### DB role separation (final Phase 6 security improvement) ✅ (details: [`DB-ROLES.md`](DB-ROLES.md))
+- **New role `ledger_app` for the app:** `LOGIN` only (no superuser, no createrole/createdb, no replication or RLS bypass, no memberships).
+  - Ordinary tables: SELECT/INSERT/UPDATE/DELETE.
+  - `attendance_events` and `audit_logs`: **INSERT + SELECT only**.
+  - `_prisma_migrations`: SELECT only.
+  - Sequences: USAGE/SELECT (no setval).
+  - Default privileges are set for the table owner.
+- **Single source:** `scripts/ops/db-roles.sql` (idempotent; password read via `\getenv APP_DB_PASSWORD`, never on a command line or in a file).
+- **Wiring:**
+  - Compose order: db → backup-pre-migrate → migrate → **db-roles** → app.
+  - The app's `DATABASE_URL` uses `ledger_app`; migrations, backups and restores keep the owner.
+  - `restore.sh` restores `--no-acl` and then re-creates privileges, so it works on a new server.
+  - `check-env.sh` requires a separate `APP_DB_PASSWORD`.
+- **No schema, data, trigger, constraint or business-logic change.**
+- **Tests:**
+  - `TEST_AS_APP_ROLE=1`: the whole Vitest suite runs with the app code as `ledger_app` (154/154). Normal mode: 148 passed, 6 role tests skipped.
+  - `tests/db-roles.test.ts`: 29 forbidden operations refused via direct SQL (history/audit rewrite, TRUNCATE, DISABLE TRIGGER, `session_replication_role`, DROP/ALTER, CREATE, COPY PROGRAM, `pg_read_file`, `pg_authid`, CREATE ROLE/DATABASE, ALTER ROLE SUPERUSER, setval, migration bookkeeping, self-GRANT, terminating other backends). Mutation-checked.
+  - Local app as `ledger_app`: 6 E2E suites (156 checks) and responsive (105). Expired-session cleanup and the integrity CLI work. 0 permission errors in server logs.
+- **Docker staging (isolated):**
+  - **Upgrade** from the step-8 version (app as superuser) with 5,000 people: refused until `APP_DB_PASSWORD` was set, then backup → migrate → db-roles → app as `ledger_app`. Locked-month fingerprints and counts identical before and after.
+  - E2E through Caddy/HTTPS: all 6 suites (156 checks) and responsive at 5 viewports with the large dataset (120/120).
+  - 18 direct-SQL attacks inside the production db container refused.
+  - Operator password reset worked; the health 503/200 cycle worked.
+  - Cron backup and `restore-verify` (11/11 fingerprints).
+  - **Disaster recovery onto a brand-new server** without the role: role created, fingerprints and counts identical.
+  - **Rollback** to the pre-role version: its code works as `ledger_app` (reports E2E 33/33). Roll forward OK. 0 permission errors.
+- **Found during testing (not caused by the role):** the sandbox disk filled up with Docker build cache (22 GB), which made the test browser fail downloads (`ERR_INSUFFICIENT_RESOURCES`) and the PDF renderer fail.
+  - Cache pruned; no database damage (logs clean, integrity OK on staging, dev, regression and perf).
+  - Disk monitoring and cleanup added to DEPLOYMENT.md §16 and the checklist.

@@ -41,11 +41,12 @@ else
   compose build migrate app
 fi
 
-say "4/5 Verified backup → migrations of $VERSION (the running app keeps serving)"
+say "4/5 Verified backup → migrations of $VERSION → app role privileges (the running app keeps serving)"
 compose up -d --no-build db
-if ! compose run --rm migrate; then
+# db-roles depends on migrate, which depends on backup-pre-migrate: one call runs all three.
+if ! compose run --rm db-roles; then
   compose logs --tail 20 backup-pre-migrate || true
-  die "backup or migration failed — the app was NOT switched; $PREV is still running. If a migration failed, see docs/DEPLOYMENT.md §14 (prisma migrate resolve), fix it and deploy again."
+  die "backup, migration or role setup failed — the app was NOT switched; $PREV is still running. If a migration failed, see docs/DEPLOYMENT.md §14 (prisma migrate resolve), fix it and deploy again."
 fi
 compose logs --no-log-prefix backup-pre-migrate | tail -2
 

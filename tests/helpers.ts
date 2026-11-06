@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { db } from "@/server/db";
 import { signup } from "@/server/services/account";
@@ -86,3 +87,10 @@ export async function insertSession(accountId: string, orgUnitId: string, heldOn
 export async function insertAttendance(sessionId: string, memberId: string, orgUnitId: string, status: "PRESENT" | "LATE" | "LEAVE" | "ABSENT" = "PRESENT") {
   return db.attendance.create({ data: { sessionId, memberId, status, orgUnitIdSnapshot: orgUnitId } });
 }
+
+/**
+ * Privileged connection as the database OWNER, for test fixtures that deliberately
+ * bypass the application (TRUNCATE, injecting corruption, migration bookkeeping).
+ * Identical to the app connection unless TEST_AS_APP_ROLE=1.
+ */
+export const ownerDb = new PrismaClient({ datasourceUrl: process.env.TEST_DATABASE_URL });

@@ -17,8 +17,10 @@ Internet ──443/80──► Caddy (host, Let's Encrypt TLS, HSTS)
                        ▼
                ┌──────── docker compose (/opt/office-ledger) ─────────┐
                │ app      Next.js + Chromium (PDF)   127.0.0.1:3000  │
+               │          connects as ledger_app (no DDL, history append-only) │
                │ migrate  prisma migrate deploy (one-shot)           │
                │ backup-pre-migrate  verified pg_dump (one-shot)     │
+               │ db-roles  least-privilege role ledger_app (one-shot) │
                │ db       PostgreSQL 16 (port খোলা নয়, শুধু ভেতরের network) │
                └──────────────────────────────────────────────────────┘
                volume: pgdata          backups: /var/backups/office-ledger
@@ -171,6 +173,7 @@ cd /opt/office-ledger
 cp .env.docker.example .env.docker
 chmod 600 .env.docker
 openssl rand -hex 24      # এই মানটি POSTGRES_PASSWORD হিসেবে বসাবেন
+openssl rand -hex 24      # আরেকটি নতুন মান: APP_DB_PASSWORD
 nano .env.docker
 sudo mkdir -p /var/backups/office-ledger /var/log/office-ledger
 sudo chmod 700 /var/backups/office-ledger
@@ -181,6 +184,7 @@ sudo chmod 700 /var/backups/office-ledger
 | Variable | মান | কেন |
 |---|---|---|
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24`-এর ফল (≥ 24 অক্ষর, hex) | Database-এর পাসওয়ার্ড। `@ : / ? # %` চিহ্ন database URL ভেঙে দেয়, তাই hex ব্যবহার করুন |
+| `APP_DB_PASSWORD` | আরেকটি আলাদা `openssl rand -hex 24`-এর ফল | App-এর সীমিত database role `ledger_app`-এর পাসওয়ার্ড। এটা শুধু সারি পড়া-লেখা করতে পারে, ইতিহাস ও audit-এ শুধু যোগ করতে পারে, কোনো DDL নয়। `POSTGRES_PASSWORD` (owner) শুধু migration, backup ও restore-এ ব্যবহার হয়। দুটো এক হলে `check-env.sh` আটকে দেয়। বিস্তারিত `docs/DB-ROLES.md` |
 | `APP_ORIGIN` | `https://ledger.example.org` (শেষে `/` নয়) | CSRF সুরক্ষা এই origin-এর সঙ্গে মেলায়। Compose এটা ছাড়া চালু হবে না |
 | `COOKIE_SECURE` | `true` | Cookie শুধু HTTPS-এ যাবে। এখন default-ও true |
 | `ALLOW_SIGNUP` | `false` (শুধু প্রথম account তৈরির সময় `true`, §৯) | খোলা signup বন্ধ |
@@ -214,7 +218,7 @@ sudo scripts/ops/deploy.sh --allow-signup
 1. env যাচাই।
 2. Git commit থেকে version নির্ধারণ (কোডে uncommitted পরিবর্তন থাকলে থেমে যায়)।
 3. `office-ledger:<commit>` image build।
-4. **যাচাই করা backup → migration।** এই সময় পুরোনো app চলতেই থাকে।
+4. **যাচাই করা backup → migration → app role (`ledger_app`) ও তার অধিকার।** এই সময় পুরোনো app চলতেই থাকে।
 5. App বদল।
 6. `/api/health` থেকে নতুন version নিশ্চিত হওয়া পর্যন্ত অপেক্ষা।
 
@@ -319,6 +323,8 @@ Restore ব্যর্থ হলে আগের database নিজে থে�
 
 ## ১৩. নতুন version deploy (update)
 
+> **Phase 6-এর ধাপ ৮-এর installation থেকে upgrade করলে:** প্রথমে `.env.docker`-এ `APP_DB_PASSWORD=$(openssl rand -hex 24)` যোগ করুন। `deploy.sh` নিজেই `ledger_app` role তৈরি করবে (`docs/DB-ROLES.md` §৪)।
+
 ```bash
 cd /opt/office-ledger
 git fetch && git checkout <new-tag-or-branch> && git pull
@@ -413,10 +419,17 @@ C="sudo docker compose --env-file .env.docker"
 $C ps                                   # অবস্থা
 $C logs --tail 100 app                  # app log (প্রতি container-এ 10 MB × 5 ফাইলে সীমিত)
 $C restart app                          # শুধু app restart (database-এ হাত না দিয়ে)
-$C exec app node scripts/check-integrity.mjs                     # read-only integrity check
+$C exec app node scripts/check-integrity.mjs                     # read-only integrity check (runs as ledger_app)
+$C exec db psql -U ledger -d office_ledger                         # হাতে SQL: সবসময় owner দিয়ে (ledger_app-এর DDL অধিকার নেই)
 $C exec -it app node scripts/reset-password.mjs <username>       # কেউ পাসওয়ার্ড ভুলে গেলে
-df -h / /var/backups/office-ledger      # disk
+df -h / /var/backups/office-ledger      # disk — 80 %-এর বেশি হলে নিচের পরিষ্কার করুন
+sudo docker builder prune -f            # পুরোনো build cache (প্রতিটি deploy-এ জমে; নিরাপদ)
+sudo docker images office-ledger        # শেষ ৩টি version রেখে পুরোনো image মুছুন: sudo docker rmi office-ledger:<old> office-ledger-migrate:<old>
 ```
+
+> **ডিস্ক ভরে গেলে:** PDF তৈরি ("Printing failed"), backup আর download ব্যর্থ হয়। PostgreSQL-ও লিখতে পারে না।
+> - বাইরের monitor-এ ডিস্ক ৮০%-এ সতর্কতা রাখুন।
+> - প্রতিটি deploy-এ Docker-এর build cache বাড়ে। Staging পরীক্ষায় কয়েকটি build-এই ২২ GB জমেছিল, আর ডিস্ক ভরে গিয়েছিল।
 
 > **সরাসরি `docker compose up -d` চালাবেন না।** Deploy সবসময় `scripts/ops/deploy.sh` দিয়ে করবেন। এটাই নিশ্চিত করে যে migration-এর আগে backup হয় আর ব্যর্থ হলে চলমান app অক্ষত থাকে।
 

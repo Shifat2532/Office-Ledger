@@ -48,6 +48,17 @@ elif [ "${#pw}" -lt 24 ]; then err "POSTGRES_PASSWORD is too short (${#pw} chars
 elif [[ "$pw" =~ [@:/?#%\ ] ]]; then err "POSTGRES_PASSWORD contains characters that break the database URL (@ : / ? # % space) — use hex"
 else ok "POSTGRES_PASSWORD set (${#pw} chars)"; fi
 
+# Application role password (ledger_app, docs/DB-ROLES.md).
+apw="$(get APP_DB_PASSWORD)"
+alc="$(printf '%s' "$apw" | tr 'A-Z' 'a-z')"
+if [ -z "$apw" ]; then err "APP_DB_PASSWORD is empty — the app's restricted database role needs its own password (openssl rand -hex 24)"
+elif [[ "$alc" == *change_me* || "$alc" == *changeme* || "$alc" == *example* ]]; then err "APP_DB_PASSWORD is still the template placeholder"
+elif [[ "$alc" =~ ^(ledger|ledger_app|postgres|password|secret|secret123|admin|office_ledger)$ ]]; then err "APP_DB_PASSWORD is a well-known development value"
+elif [ "${#apw}" -lt 24 ]; then err "APP_DB_PASSWORD is too short (${#apw} chars, need ≥ 24)"
+elif [[ "$apw" =~ [@:/?#%\ ] ]]; then err "APP_DB_PASSWORD contains characters that break the database URL — use hex"
+elif [ "$apw" = "$pw" ]; then err "APP_DB_PASSWORD must differ from POSTGRES_PASSWORD (separate roles need separate secrets)"
+else ok "APP_DB_PASSWORD set (${#apw} chars, differs from the owner password)"; fi
+
 # Public origin.
 origin="$(get APP_ORIGIN)"
 if [[ ! "$origin" =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]]; then err "APP_ORIGIN must be https://your.domain with no path or trailing slash (now: '${origin}')"

@@ -19,6 +19,7 @@
 - [ ] কোড `/opt/office-ledger`-এ, সঠিক release tag বা branch checkout করা (§৭)
 - [ ] `.env.docker` তৈরি, `chmod 600` (§৮)
 - [ ] `POSTGRES_PASSWORD` = `openssl rand -hex 24`-এর নতুন মান, অন্য কোথাও ব্যবহৃত নয়, নিরাপদ জায়গায় (password manager) রাখা (§৮)
+- [ ] `APP_DB_PASSWORD` = আরেকটি আলাদা `openssl rand -hex 24`-এর মান (app-এর সীমিত role `ledger_app`), `POSTGRES_PASSWORD`-এর থেকে আলাদা (§৮)
 - [ ] `APP_ORIGIN=https://<আসল domain>`, শেষে `/` নয় (§৮)
 - [ ] `COOKIE_SECURE=true`, `APP_BIND=127.0.0.1` (§৮)
 - [ ] `BACKUP_DIR=/var/backups/office-ledger`, folder mode 700 (§৮)
@@ -36,6 +37,7 @@
 - [ ] HSTS, CSP, X-Frame-Options header আছে; http থেকে https-এ redirect হয় (§১০)
 - [ ] বাইরে থেকে 3000 ও 5432 বন্ধ; `ss -tlnp`-এ 3000 শুধু 127.0.0.1-এ (§১০)
 - [ ] `check-integrity.mjs` → `RESULT: OK` (§১০)
+- [ ] App সত্যিই `ledger_app` হিসেবে সংযুক্ত: `sudo docker compose --env-file .env.docker exec db psql -U ledger -d office_ledger -Atc "select distinct usename from pg_stat_activity where datname = current_database()"` → `ledger` (এই psql নিজে) ও `ledger_app` (app) (`docs/DB-ROLES.md`)
 - [ ] ব্রাউজারে লগইন, একটি সেশনে উপস্থিতি, মাসিক রিপোর্ট, PDF ও Excel download কাজ করে
 - [ ] মোবাইলে একবার লগইন করে দেখা
 
@@ -49,7 +51,7 @@
 
 ## G. পর্যবেক্ষণ ও প্রক্রিয়া
 - [ ] বাইরের uptime monitor `https://<domain>/api/health`-এ, ব্যর্থ হলে email (§১৫)
-- [ ] Disk ব্যবহারের সতর্কতা (backup ও log বাড়তে থাকে)
+- [ ] Disk ব্যবহারের সতর্কতা ৮০%-এ (backup, log আর Docker build cache বাড়তে থাকে); মাসে একবার `docker builder prune -f` (§১৬)
 - [ ] দলের সবাই জানে: deploy শুধু `scripts/ops/deploy.sh` দিয়ে, rollback `rollback.sh` দিয়ে, সরাসরি `docker compose up` নয় (§১৩, §১৪, §১৬)
 - [ ] পাসওয়ার্ড ভুলে গেলে `reset-password.mjs` কে চালাবেন, তা নির্ধারিত (§১৬)
 - [ ] পুরোনো image মুছবেন না (rollback-এর জন্য); disk ভরলে শুধু শেষ ৩টি version রেখে বাকিগুলো মুছবেন

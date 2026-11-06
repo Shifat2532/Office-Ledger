@@ -1,82 +1,88 @@
-# প্রস্তাব: Database owner ও application user আলাদা করা
+# Database owner ও application user আলাদা (বাস্তবায়িত)
 
-**অবস্থা: শুধু প্রস্তাব, বাস্তবায়িত হয়নি।** আপনার অনুমতি ছাড়া এটা বাস্তবায়ন করা হবে না, কারণ এতে deployment-এর কাঠামো (credential, compose, migration-এর ধাপ) বদলায়।
+**অবস্থা:** আপনার অনুমোদনে বাস্তবায়িত হয়েছে (Phase 6-এর শেষ নিরাপত্তা-উন্নয়ন)। পরীক্ষার ফলাফল §৬-এ।
 
-## ১. বর্তমান অবস্থা (staging-এ যাচাই করা)
+## ১. আগের অবস্থা ও ঝুঁকি
 
-- App, migration আর backup তিনটিই একই database user (`POSTGRES_USER`, যেমন `ledger`) দিয়ে সংযোগ করে।
-- Official `postgres:16` image এই user-কে **superuser** বানায়। Staging-এর `pg_roles`-এ দেখা গেছে: `rolsuper = t`, `rolcreaterole = t`, `rolcreatedb = t`।
-- তাই app-এর database সংযোগের ক্ষমতা সীমাহীন।
+- App, migration আর backup একই database user (`POSTGRES_USER`) দিয়ে চলত। Official `postgres:16` image এই user-কে **superuser** বানায়।
+- তাই app-এ কোনো SQL injection বা যুক্তির ভুল থাকলে নিচের সবগুলো সম্ভব হতো:
+  - trigger বন্ধ করে ইতিহাস বদলানো
+  - table drop
+  - `COPY … PROGRAM` দিয়ে container-এ OS command চালানো
+  - role তৈরি
+  - audit log মোছা
 
-এটা কেন ঝুঁকি: app-এ কখনো কোনো SQL injection বা যুক্তির ভুল ঢুকলে (permission test-এ বর্তমানে পাওয়া যায়নি, `tests/permission-matrix.test.ts`), সেই ত্রুটি দিয়ে করা যাবে:
+  `audit_logs`-এর কোনো append-only trigger নেই। তাই এই পরিবর্তনের আগে audit log-কে database স্তরে কিছুই রক্ষা করত না।
 
-| সম্ভাব্য অপব্যবহার | কেন সম্ভব |
-|---|---|
-| `ALTER TABLE attendance_events DISABLE TRIGGER …`, তারপর ইতিহাস বদলানো বা মোছা | Table-এর owner বা superuser trigger বন্ধ করতে পারে। ইতিহাস-সুরক্ষা trigger-এর উপর নির্ভরশীল |
-| `DROP TABLE`, `TRUNCATE` | Owner |
-| `COPY … FROM PROGRAM '…'` দিয়ে database container-এ OS command চালানো | Superuser |
-| অন্য database বা role তৈরি, পাসওয়ার্ড বদলানো | `CREATEROLE` আর `CREATEDB` |
-| `audit_logs` মুছে চিহ্ন লুকানো | পূর্ণ লেখার অধিকার |
-
-## ২. App আসলে কী চায় (কোড বিশ্লেষণ)
-
-- Runtime-এ **কোনো DDL নেই**: CREATE, ALTER, DROP, TRUNCATE বা COPY কিছুই চলে না। Schema শুধু `prisma migrate deploy` বদলায়।
-- দরকার শুধু `SELECT`, `INSERT`, `UPDATE`, `DELETE`। DELETE ব্যবহার হয় শুধু এগুলোতে:
-  - session
-  - নোট
-  - খালি ইউনিট
-  - অব্যবহৃত প্রোগ্রাম
-  - খালি সেশন
-- Sequence: `attendance_version_seq` (`nextval`) আর serial/identity column।
-- `audit_logs` ও `attendance_events`-এ app কখনো UPDATE বা DELETE করে না, শুধু INSERT ও SELECT।
-- `/api/health` `_prisma_migrations` শুধু পড়ে।
-- সব trigger function `SECURITY INVOKER`। তাই trigger-এর ভেতরের INSERT (যেমন `attendance_events`, `org_unit_closure`) app-এর role-এর অধিকারে চলে। App role-কে এগুলোতে INSERT দিতে হবে।
-
-## ৩. প্রস্তাবিত কাঠামো
+## ২. এখনকার কাঠামো
 
 | Role | কে ব্যবহার করে | অধিকার |
 |---|---|---|
-| `ledger` (বিদ্যমান, superuser/owner) | `migrate`, `backup-pre-migrate`, `backup`, অপারেটর (`psql`, restore) | সব কিছু, আগের মতোই |
-| `ledger_app` (নতুন, `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`) | শুধু `app` container | নিচের তালিকা |
+| owner (`POSTGRES_USER`, যেমন `ledger`) | `migrate`, `backup-pre-migrate`, `backup`, `db-roles`, `restore.sh`, অপারেটরের `psql` | সব কিছু, আগের মতো |
+| **`ledger_app`** | শুধু `app` container (আর তার ভেতরে চালানো `check-integrity.mjs` ও `reset-password.mjs`) | নিচের তালিকা |
 
-`ledger_app`-এর অধিকার:
-- `CONNECT` on database, `USAGE` on schema `public`।
-- সব table-এ `SELECT, INSERT, UPDATE, DELETE`, **তিনটি ব্যতিক্রম ছাড়া:**
-  - `attendance_events`: শুধু `SELECT, INSERT` (ইতিহাস privilege স্তরেও append-only হবে, trigger-এর পাশাপাশি)
-  - `audit_logs`: শুধু `SELECT, INSERT` (audit মোছা বা বদলানো যাবে না)
-  - `_prisma_migrations`: শুধু `SELECT`
-- সব sequence-এ `USAGE, SELECT, UPDATE`।
-- `ALTER DEFAULT PRIVILEGES FOR ROLE ledger IN SCHEMA public GRANT …`, যাতে ভবিষ্যতের migration-এ তৈরি table-ও নিজে থেকে অধিকার পায়। তবে append-only table-গুলো নিজস্ব migration-এ আলাদা করে সীমিত করতে হবে।
+`ledger_app`-এর বৈশিষ্ট্য: `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`। কোনো role-এর সদস্য নয়।
 
-ফলাফল:
-- App owner নয়, তাই trigger বন্ধ, table drop, OS command, role তৈরি কোনোটাই করতে পারবে না।
-- ইতিহাস আর audit log app-এর পক্ষে কোনোভাবেই বদলানো যাবে না।
+| বস্তু | অধিকার |
+|---|---|
+| Database | `CONNECT` |
+| Schema `public` | `USAGE` (কোনো `CREATE` নয়) |
+| সাধারণ সব table | `SELECT, INSERT, UPDATE, DELETE` (`TRUNCATE`, `REFERENCES` বা `TRIGGER` নয়) |
+| **`attendance_events`**, **`audit_logs`** | শুধু **`SELECT, INSERT`**, ইতিহাস ও audit-এ শুধু যোগ করা যায় |
+| `_prisma_migrations` | শুধু `SELECT` (`/api/health`-এর জন্য) |
+| Sequence | `USAGE, SELECT`, অর্থাৎ `nextval` (`setval` নয়) |
+| ভবিষ্যৎ table ও sequence | Owner-এর নামে default privilege দিয়ে একই সারি-অধিকার। Append-only তালিকা প্রতিটি migration-এর পরে আবার বসানো হয় |
 
-## ৪. বাস্তবায়নের পরিকল্পনা (অনুমতি পেলে)
+**ইতিহাস এখন দুই স্তরে সুরক্ষিত:**
+1. App role-এর UPDATE/DELETE অধিকার নেই।
+2. Trigger (`attendance_events_append_only`) owner-কেও আটকায়।
 
-1. **নতুন script `scripts/ops/db-roles.sh` (idempotent):**
-   - `ledger_app` role তৈরি বা হালনাগাদ করবে, পাসওয়ার্ড নেবে নতুন env `APP_DB_PASSWORD` থেকে।
-   - উপরের GRANT/REVOKE আর default privilege প্রয়োগ করবে।
-   - এটা migration নয়, কারণ role ও পাসওয়ার্ড cluster-স্তরের আর গোপন। Migration ফাইলে পাসওয়ার্ড রাখা যায় না।
-2. **`docker-compose.yml`:** শুধু `app`-এর `DATABASE_URL` হবে `ledger_app:${APP_DB_PASSWORD}`। Migrate আর backup আগের মতো `ledger` দিয়ে চলবে।
-3. **`deploy.sh`:** migration-এর পরে প্রতিবার `db-roles.sh` চালাবে, যাতে নতুন table-এ অধিকার নিশ্চিত হয়।
-4. **`check-env.sh`:** `APP_DB_PASSWORD` বাধ্যতামূলক হবে (দৈর্ঘ্য ও placeholder যাচাই, `POSTGRES_PASSWORD` থেকে আলাদা)।
-5. **নতুন test:**
-   - App role দিয়ে সব E2E suite (foundation, ledger, programmes, attendance, reports, security) ও health check চালানো, যাতে কোনো অধিকার বাদ না পড়ে।
-   - App role দিয়ে ১০টি নিষিদ্ধ কাজের চেষ্টা প্রত্যাখ্যাত হয় কি না: DISABLE TRIGGER, DROP, TRUNCATE, `attendance_events`/`audit_logs` UPDATE/DELETE, COPY PROGRAM, CREATE ROLE ইত্যাদি।
-6. **বিদ্যমান installation-এ rollout:**
-   - Backup নেওয়া।
-   - `APP_DB_PASSWORD` যোগ করা।
-   - `deploy.sh`।
-7. **ফেরত যাওয়ার পথ:** `DATABASE_URL` আগের মতো `ledger`-এ ফিরিয়ে app recreate করা। ডেটায় কোনো পরিবর্তন হয় না।
+App আর owner-এর পাসওয়ার্ড আলাদা।
 
-## ৫. প্রভাব ও ঝুঁকি
+## ৩. ফাইল
 
-- **ডেটা:** কোনো পরিবর্তন নেই। Schema-ও বদলায় না, শুধু অধিকার।
-- **প্রধান ঝুঁকি:** কোনো বিরল code path-এর অধিকার বাদ পড়লে সেখানে runtime-এ 500 আসবে।
-  - প্রতিকার: পুরো E2E ও Vitest app role দিয়ে চালানো, আর ধাপ ৭-এর requirement matrix ধরে মিলিয়ে দেখা।
-- **রক্ষণাবেক্ষণ:** ভবিষ্যতের প্রতিটি migration-এ নতুন append-only table থাকলে তার অধিকার আলাদা করে সীমিত করতে হবে। এটা `docs/DEPLOYMENT.md`-এর migration নিয়মে যোগ হবে।
-- **Dev ও test:** আগের মতো owner দিয়েই চলবে। শুধু production compose বদলাবে, আর একটা আলাদা test app role দিয়ে চালানো হবে।
-- **আনুমানিক কাজ:** script, compose, check-env, test আর staging-এ পুরো যাচাই।
+| ফাইল | কাজ |
+|---|---|
+| `scripts/ops/db-roles.sql` | **একমাত্র উৎস:** role তৈরি বা হালনাগাদ, GRANT/REVOKE, default privilege। Idempotent। পাসওয়ার্ড `\getenv APP_DB_PASSWORD` দিয়ে পড়ে (command line-এ নয়, ফাইলেও নয়)। পাসওয়ার্ড না থাকলে ব্যর্থ হয় |
+| `scripts/ops/db-roles.sh` | Docker-এর `db-roles` service: পাসওয়ার্ড যাচাই (≥ 24 অক্ষর, owner-এর থেকে আলাদা), তারপর উপরের SQL |
+| `docker-compose.yml` | ক্রম: `db` → `backup-pre-migrate` → `migrate` → **`db-roles`** → `app`। App-এর `DATABASE_URL` হলো `ledger_app:${APP_DB_PASSWORD}` |
+| `scripts/ops/deploy.sh` | `compose run --rm db-roles` চালায়, যা backup, migrate আর role তিনটিই চালায়। ব্যর্থ হলে app বদলায় না |
+| `scripts/ops/restore.sh` | `pg_restore --no-acl`, তারপর `db-roles`। ফলে নতুন server-এও restore হয়, যেখানে role আগে থেকে নেই |
+| `scripts/ops/check-env.sh` | `APP_DB_PASSWORD` বাধ্যতামূলক: দৈর্ঘ্য, placeholder বা dev মান নয়, URL-নিরাপদ, owner পাসওয়ার্ড থেকে আলাদা |
+| `tests/db-roles.test.ts` | সরাসরি SQL-এ ২৯টি নিষিদ্ধ কাজের চেষ্টা আর অনুমোদিত কাজ (§৬) |
+| `tests/global-setup.ts`, `tests/setup.ts`, `tests/helpers.ts` | `TEST_AS_APP_ROLE=1`: পুরো Vitest suite-এর app code `ledger_app` হিসেবে চলে। শুধু fixture (TRUNCATE ইত্যাদি) `ownerDb` দিয়ে |
 
-**সিদ্ধান্ত প্রয়োজন:** এটা বাস্তবায়ন করব কি না।
+Schema, ডেটা, trigger, constraint বা business logic-এ **কোনো পরিবর্তন নেই।**
+
+## ৪. বিদ্যমান installation-এ upgrade (Phase 6 ধাপ ৮ থেকে)
+
+1. `.env.docker`-এ একটা নতুন লাইন যোগ করুন:
+
+   ```bash
+   echo "APP_DB_PASSWORD=$(openssl rand -hex 24)" >> .env.docker
+   ```
+
+2. `git pull` বা checkout করুন, তারপর `sudo scripts/ops/check-env.sh .env.docker`।
+3. `sudo scripts/ops/deploy.sh` চালান:
+   - migration-এর আগে backup
+   - migration (নতুন কিছু নেই)
+   - `db-roles` role তৈরি করে
+   - app `ledger_app` হিসেবে চালু হয়
+
+ডেটা অক্ষত থাকে। Staging-এ upgrade-এর আগে ও পরের fingerprint হুবহু মিলেছে (§৬)।
+
+**ফেরার পথ:** `sudo scripts/ops/rollback.sh <আগের version>`। আগের image নতুন compose-এর অধীনে `ledger_app` দিয়েই চলে, কারণ আগের কোড একই query চালায় আর schema একই। Staging-এ পরীক্ষিত: rollback, তারপর reports E2E ৩৩/৩৩ (PDF/Excel-সহ), তারপর আবার নতুন version, permission error ০। Database-এ `ledger_app` role থেকে গেলেও কোনো ক্ষতি নেই।
+
+## ৫. রক্ষণাবেক্ষণের নিয়ম
+
+- নতুন **append-only** table যোগ করলে `scripts/ops/db-roles.sql`-এর §৪-এ সেই table-এর নাম যোগ করুন, আর `tests/db-roles.test.ts`-এ test লিখুন।
+- `psql` দিয়ে হাতে কাজ (restore, তদন্ত) সবসময় owner দিয়ে করুন: `docker compose exec db psql -U <POSTGRES_USER>`।
+- `APP_DB_PASSWORD` বদলাতে:
+  1. `.env.docker`-এ নতুন মান বসান।
+  2. `sudo docker compose --env-file .env.docker run --rm --no-deps db-roles`
+  3. `… up -d --no-deps --force-recreate app`
+- **Local development:** PostgreSQL role ও পাসওয়ার্ড পুরো cluster-এর জন্য একটাই। `TEST_AS_APP_ROLE=1 npx vitest run` প্রতিবার `ledger_app`-এর পাসওয়ার্ড নতুন random মানে বদলায়। তাই একই local cluster-এ `ledger_app` দিয়ে চলা অন্য server-এর পাশাপাশি এটা চালাবেন না। Production-এ প্রতিটি deployment-এর নিজস্ব PostgreSQL container থাকে।
+
+## ৬. পরীক্ষার ফলাফল
+
+পূর্ণ তালিকা আছে `docs/PROGRESS.md`-এর "DB role separation" অংশে।

@@ -50,6 +50,8 @@ so never point it at a database you care about.
 
 ```bash
 npm test            # vitest run
+TEST_AS_APP_ROLE=1 npx vitest run   # same suite with the app code connected as the restricted ledger_app role
+                                    # (needs local cluster-admin access via runuser -u postgres)
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
 npm run build       # production build
@@ -96,7 +98,7 @@ sudo scripts/ops/deploy.sh                    # build → verified backup → mi
 
 - **Health:** `GET /api/health` returns 200 when the app is up, the database is reachable and no migration has failed (a migration still running reports `running`, also 200). Otherwise it returns 503 and reveals no details. Docker and external uptime monitors use it.
 - **Memory:** a PDF with `PDF_MAX_PAGES=200` uses up to ~2.1 GB in the container. Use at least 4 GB RAM (8 GB recommended), or `PDF_MAX_PAGES=60` on 2 GB. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
-- **Database roles:** separating the database owner from the app user is proposed, not implemented. See [`docs/DB-ROLES.md`](docs/DB-ROLES.md).
+- **Database roles:** the app connects as the restricted role `ledger_app` (`APP_DB_PASSWORD`). It can only read and write rows, has no DDL, and can only append to history and the audit log. Migrations, backups and restores use the owner. See [`docs/DB-ROLES.md`](docs/DB-ROLES.md).
 
 ## Forgotten password (server operator)
 

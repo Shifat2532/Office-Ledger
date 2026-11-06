@@ -56,7 +56,9 @@ psqlc "alter database \"$DB\" rename to \"$OLD\""
 psqlc "create database \"$DB\" owner \"$U\""
 
 say "5/7 pg_restore"
-if ! compose exec -T db pg_restore --exit-on-error --no-owner --role="$U" -U "$U" -d "$DB" < "$DUMP"; then
+# --no-acl: privileges are re-created by db-roles below (works even on a new server where
+# the ledger_app role does not exist yet).
+if ! compose exec -T db pg_restore --exit-on-error --no-owner --no-acl --role="$U" -U "$U" -d "$DB" < "$DUMP"; then
   echo "  pg_restore failed — putting the previous database back"
   psqlc "drop database \"$DB\""
   psqlc "alter database \"$OLD\" rename to \"$DB\""
@@ -65,7 +67,7 @@ if ! compose exec -T db pg_restore --exit-on-error --no-owner --role="$U" -U "$U
 fi
 
 say "6/7 Migrations of $TO (brings an older backup up to that schema) and start $TO"
-APP_VERSION="$TO" compose run --rm migrate || die "migration after restore failed (previous database kept as $OLD)"
+APP_VERSION="$TO" compose run --rm db-roles || die "migration or role setup after restore failed (previous database kept as $OLD)"
 tag_current "$TO"
 compose up -d --no-build --no-deps --force-recreate app
 

@@ -3,8 +3,11 @@
 #   cp .env.docker.example .env.docker   # fill in, chmod 600
 #   scripts/ops/deploy.sh                # check env → build → backup → migrate → start → health
 #
-# Order on every `up`: db (healthy) → backup-pre-migrate (verified dump) → migrate → app.
-# A migration can therefore never run without a fresh, verified backup.
+# Order on every `up`: db (healthy) → backup-pre-migrate (verified dump) → migrate →
+# db-roles (least-privilege app role) → app. A migration can therefore never run without a
+# fresh, verified backup. Migrations, backups and restores use the database OWNER
+# (POSTGRES_USER); the app uses the restricted role "ledger_app" (APP_DB_PASSWORD).
+# See docs/DB-ROLES.md.
 
 x-logging: &logging
   driver: json-file
@@ -63,6 +66,25 @@ services:
     entrypoint: ["sh", "/ops/pg-backup.sh"]
     command: ["scheduled"]
 
+  # (Re)applies the ledger_app role and its privileges after every migration (as owner).
+  db-roles:
+    image: postgres:16-alpine
+    restart: "no"
+    logging: *logging
+    entrypoint: ["sh", "/ops/db-roles.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-ledger}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-office_ledger}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD (openssl rand -hex 24)}
+    volumes:
+      - ./scripts/ops:/ops:ro
+    tmpfs: [/var/lib/postgresql/data]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
   migrate:
     image: office-ledger-migrate:${APP_VERSION:-current}
     build: { context: ., target: migrate }
@@ -80,7 +102,8 @@ services:
     restart: unless-stopped
     logging: *logging
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-ledger}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-office_ledger}?schema=public
+      # Least-privilege role: rows only; history and audit log append-only; no DDL.
+      DATABASE_URL: postgresql://ledger_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-office_ledger}?schema=public
       # Required: the public https:// URL users open (CSRF origin check).
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN (e.g. https://ledger.example.org)}
       # Secure cookies by default; only set false for a local http:// test.
@@ -94,7 +117,7 @@ services:
     ports:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      db-roles: { condition: service_completed_successfully }
 
 volumes:
   pgdata:

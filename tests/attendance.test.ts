@@ -7,7 +7,7 @@ import { createSession } from "@/server/services/sessions";
 import { createMember, deactivateMember, transferMember } from "@/server/services/members";
 import type { LedgerCtx } from "@/server/services/scope";
 import { addDaysISO, monthStartISO, todayISO } from "@/lib/dates";
-import { insertSession, makeAccount, unitByName } from "./helpers";
+import { insertSession, makeAccount, ownerDb, unitByName } from "./helpers";
 
 const err = async (p: Promise<unknown>) => {
   try {
@@ -114,8 +114,13 @@ describe("attendance sheet", () => {
     expect(hist.every((h) => h.by === "radiant")).toBe(true);
     const ev = await db.attendanceEvent.findFirstOrThrow({ where: { memberId: m.w1a.id } });
     expect(ev.changedById).toBe(userId);
-    await expect(db.attendanceEvent.update({ where: { id: ev.id }, data: { toStatus: "PRESENT" } })).rejects.toThrow(/append-only/);
-    await expect(db.attendanceEvent.delete({ where: { id: ev.id } })).rejects.toThrow(/append-only/);
+    // Layer 1 (trigger) protects history even against the database owner …
+    await expect(ownerDb.attendanceEvent.update({ where: { id: ev.id }, data: { toStatus: "PRESENT" } })).rejects.toThrow(/append-only/);
+    await expect(ownerDb.attendanceEvent.delete({ where: { id: ev.id } })).rejects.toThrow(/append-only/);
+    // … and the application connection is refused as well (with TEST_AS_APP_ROLE=1 already by
+    // layer 2, the ledger_app role, which has no UPDATE/DELETE on attendance_events).
+    await expect(db.attendanceEvent.update({ where: { id: ev.id }, data: { toStatus: "PRESENT" } })).rejects.toThrow(/append-only|permission denied/);
+    await expect(db.attendanceEvent.delete({ where: { id: ev.id } })).rejects.toThrow(/append-only|permission denied/);
     // even a direct SQL change is captured
     await db.attendance.updateMany({ where: { memberId: m.w1a.id }, data: { status: "LEAVE" } });
     expect(await db.attendanceEvent.count({ where: { memberId: m.w1a.id } })).toBe(5);
