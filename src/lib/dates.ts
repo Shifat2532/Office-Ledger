@@ -1,0 +1,42 @@
+// Calendar dates are handled as "YYYY-MM-DD" strings and stored in DATE columns.
+// Prisma returns DATE values as Date objects at 00:00 UTC.
+
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function isValidISODate(s: string): boolean {
+  const m = ISO.exec(s);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
+  return d.getUTCFullYear() === +m[1]! && d.getUTCMonth() === +m[2]! - 1 && d.getUTCDate() === +m[3]!;
+}
+
+export function toDate(iso: string): Date {
+  const m = ISO.exec(iso);
+  if (!m) throw new Error(`invalid date ${iso}`);
+  return new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
+}
+
+export function toISODate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export function addDaysISO(iso: string, days: number): string {
+  const d = toDate(iso);
+  d.setUTCDate(d.getUTCDate() + days);
+  return toISODate(d);
+}
+
+/** Today's date in Bangladesh (Asia/Dhaka), as YYYY-MM-DD. */
+export function todayISO(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** First day of the month containing `iso`. */
+export function monthStartISO(iso: string): string {
+  return `${iso.slice(0, 7)}-01`;
+}
+
+export function formatBnDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat("bn-BD", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(toDate(iso));
+}

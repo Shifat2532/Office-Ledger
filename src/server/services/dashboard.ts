@@ -11,6 +11,18 @@ const ACTION_LABEL: Record<string, string> = {
   "org.archive": "ইউনিট আর্কাইভ",
   "org.restore": "ইউনিট পুনরুদ্ধার",
   "org.delete": "ইউনিট মুছে ফেলা",
+  "member.create": "নতুন জনশক্তি যুক্ত",
+  "member.bulk_create": "একসাথে জনশক্তি যুক্ত",
+  "member.update": "জনশক্তির তথ্য সংশোধন",
+  "member.transfer": "ইউনিট পরিবর্তন",
+  "member.bulk_transfer": "একসাথে ইউনিট পরিবর্তন",
+  "member.bulk_update": "একসাথে তথ্য সংশোধন",
+  "member.deactivate": "নিষ্ক্রিয় করা হয়েছে",
+  "member.bulk_deactivate": "একসাথে নিষ্ক্রিয়",
+  "member.reactivate": "পুনরায় সক্রিয়",
+  "member.promote": "পদোন্নতি",
+  "member.change_ledger": "স্তর পরিবর্তন",
+  "import.confirm": "Excel Import সম্পন্ন",
 };
 
 export async function getDashboard(ctx: AuthContext) {
@@ -29,7 +41,7 @@ export async function getDashboard(ctx: AuthContext) {
     db.auditLog.findMany({
       where: {
         accountId: ctx.accountId,
-        action: { not: "auth.login" },
+        action: { notIn: ["auth.login", "member.export", "import.preview"] },
         ...(ctx.role === "ACCOUNT_OWNER" ? {} : { userId: ctx.userId }),
       },
       orderBy: { createdAt: "desc" },
@@ -56,5 +68,10 @@ function describe(action: string, after: unknown, before: unknown): string | nul
   if ((action === "org.archive" || action === "org.restore") && a) return String(a.name ?? "");
   if (action === "org.delete" && b) return String(b.name ?? "");
   if (action === "account.create" && a) return String(a.name ?? "");
+  if (action === "member.create" && a) return `${String(a.name ?? "")} (${String(a.code ?? "")})`;
+  if (action === "member.update" && a) return String(a.name ?? "");
+  if (action === "member.transfer" && a && b) return `${String(b.unitPath ?? "")} → ${String(a.unitPath ?? "")}`;
+  if (action === "member.bulk_create" && a) return `${String(a.count ?? "")} জন`;
+  if (action === "import.confirm" && a) return `নতুন ${String(a.created)}, সংশোধন ${String(a.updated)}`;
   return null;
 }

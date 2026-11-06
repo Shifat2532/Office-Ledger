@@ -1,0 +1,232 @@
+// Ledger (Phase 2) browser E2E. Usage: BASE_URL=http://localhost:3000 node e2e/ledger.e2e.cjs
+// Requires a running production server and Playwright with Chromium installed.
+const { chromium } = require('playwright') ;
+const ExcelJS = require('exceljs');
+const fs = require('fs');
+const S = __dirname + '/.output/';
+fs.mkdirSync(S, { recursive: true });
+const base = process.env.BASE_URL || 'http://localhost:3000';
+const user = 'e2e' + Date.now().toString(36);
+const log = (...a) => console.log('•', ...a);
+function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
+
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && !/status of (409|400)/.test(m.text()) && errors.push(m.text()));
+  p.on('dialog', (d) => d.accept());
+
+  // ---- sign up
+  await p.goto(base + '/signup'); await p.waitForLoadState('networkidle');
+  await p.selectOption('#level', 'SHAKHA');
+  await p.click('text=পরবর্তী ধাপ');
+  await p.fill('#rootName', 'পরীক্ষা শাখা');
+  await p.locator('input[type=number]').first().fill('2');
+  const th = p.locator('input[placeholder="থানার নাম"]');
+  await th.nth(0).fill('উত্তর থানা'); await th.nth(1).fill('দক্ষিণ থানা');
+  await p.locator('button[aria-expanded]').first().click();
+  await p.locator('input[type=number]').nth(1).fill('2');
+  const wd = p.locator('input[placeholder="ওয়ার্ডের নাম"]');
+  await wd.nth(0).fill('ইসিই'); await wd.nth(1).fill('মেকানিক্যাল');
+  await p.locator('button[aria-expanded]').nth(1).click();
+  await p.locator('input[type=number]').nth(2).fill('1');
+  await p.locator('input[placeholder="উপশাখার নাম"]').first().fill('শহিদুল হল');
+  await p.click('text=পরবর্তী ধাপ');
+  await p.fill('#su-username', user); await p.fill('#su-password', 'secret123'); await p.fill('#su-confirm', 'secret123');
+  await p.click('button[type=submit]');
+  await p.waitForURL('**/dashboard');
+  assert(await p.locator('nav >> text=সাথী লেজার').count() > 0, 'sidebar shows ledgers');
+
+  // ---- add single member
+  await p.click('text=সাথী লেজার >> nth=0');
+  await p.waitForURL('**/ledger/sathi/members');
+  await p.waitForSelector('text=কোনো সাথী পাওয়া যায়নি');
+  await p.click('button:has-text("নতুন সাথী")');
+  await p.selectOption('#mf-unit', { label: '  ইসিই (ওয়ার্ড)' });
+  await p.fill('#mf-name', 'আব্দুল্লাহ আল মাহমুদ');
+  await p.fill('#mf-mobile', '01711000000');
+  await p.fill('#mf-dept', 'ইসিই'); await p.fill('#mf-series', '১৯');
+  await p.fill('#mf-join', '2026-01-10');
+  await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
+  await p.waitForSelector('td >> text=আব্দুল্লাহ আল মাহমুদ');
+  assert(await p.locator('td >> text=M-00001').count() === 1, 'member created with permanent ID M-00001');
+
+  // ---- duplicate warning
+  await p.click('button:has-text("নতুন সাথী")');
+  await p.selectOption('#mf-unit', { label: '  মেকানিক্যাল (ওয়ার্ড)' });
+  await p.fill('#mf-name', 'অন্য কেউ'); await p.fill('#mf-mobile', '+880 1711-000000');
+  await p.fill('#mf-join', '2026-01-10');
+  await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
+  await p.waitForSelector('text=সম্ভাব্য ডুপ্লিকেট পাওয়া গেছে');
+  assert(await p.locator('text=একই মোবাইল').count() === 1, 'duplicate by mobile detected');
+  await p.screenshot({ path: S + 'duplicate-warning.png' });
+  await p.click('role=dialog >> button:has-text("ফিরে যান")');
+  await p.click('role=dialog >> button:has-text("বাতিল")');
+
+  // ---- bulk add with in-batch + DB duplicate
+  await p.goto(base + '/ledger/sathi/bulk-add'); await p.waitForLoadState('networkidle');
+  await p.waitForSelector('text=সারি ১');
+  const unitSel = p.locator('select').filter({ hasText: 'ইউনিট নির্বাচন' });
+  for (const i of [0, 1, 2]) await unitSel.nth(i).selectOption({ label: '  ইসিই (ওয়ার্ড)' });
+  await p.fill('input[aria-label="সারি 1 নাম"]', 'হাসানুল বান্না');
+  await p.fill('input[aria-label="সারি 2 নাম"]', 'বিদ্যুৎ আলী');
+  await p.fill('input[aria-label="সারি 3 নাম"]', 'আব্দুল্লাহ আল মাহমুদ');
+  for (const i of [1, 2, 3]) await p.fill(`input[aria-label="সারি ${i} যোগদানের তারিখ"]`, '2026-02-01');
+  await p.click('button:has-text("৩ জন সংরক্ষণ করুন")');
+  await p.waitForSelector('text=জেনেশুনে তবুও যুক্ত করুন');
+  await p.screenshot({ path: S + 'bulk-add-duplicate.png', fullPage: true });
+  await p.check('text=জেনেশুনে তবুও যুক্ত করুন');
+  await p.click('button:has-text("৩ জন সংরক্ষণ করুন")');
+  await p.waitForURL('**/ledger/sathi/members');
+  await p.waitForSelector('text=মোট ৪ জন');
+  log('ok bulk add created 3 (incl. allowed duplicate)');
+
+  // ---- Excel import: template → fill 30 rows + error + duplicate → preview → confirm
+  const tplResp = await p.request.get(base + '/api/ledgers/sathi/template');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await tplResp.body());
+  const ws = wb.getWorksheet('জনশক্তি');
+  for (let i = 1; i <= 30; i++) ws.addRow([null, `ইমপোর্ট সাথী ${i}`, i % 2 ? 'উত্তর থানা / মেকানিক্যাল' : 'দক্ষিণ থানা', `0190000${String(i).padStart(4, '0')}`, 'সিভিল', '২০', '2026-03-01']);
+  ws.addRow([null, '', 'ভুল ইউনিট', '12', null, null, 'কাল']); // error row 32
+  ws.addRow([null, 'হাসানুল বান্না', 'উত্তর থানা / ইসিই', null, null, null, '2026-03-01']); // duplicate row 33
+  ws.addRow(['M-00002', 'হাসানুল বান্না (সংশোধিত)', 'উত্তর থানা / ইসিই', null, 'ইইই', null, '2026-02-01']); // update row 34
+  const file = S + 'upload.xlsx';
+  await wb.xlsx.writeFile(file);
+  await p.goto(base + '/ledger/sathi/import'); await p.waitForLoadState('networkidle');
+  await p.setInputFiles('input[type=file]', file);
+  await p.waitForSelector('text=নিশ্চিত করে Import করুন');
+  const counts = await p.locator('button[aria-pressed] span.text-lg').allTextContents();
+  log('preview counts [all,new,update,dup,err,unchanged] =', counts.join(','));
+  assert(counts.join(',') === '৩৩,৩০,১,১,১,০', 'preview classifies new/update/duplicate/error');
+  assert(await p.locator('text=[নাম]').count() === 1 && await p.locator('text=[সাংগঠনিক ইউনিট]').count() === 1, 'row+column errors shown');
+  await p.screenshot({ path: S + 'import-preview-errors.png', fullPage: true });
+  assert(await p.locator('button:has-text("নিশ্চিত করে Import করুন")').isDisabled(), 'confirm blocked while errors present');
+  await p.check('text=ভুল সারি বাদ দিয়ে বাকিগুলো Import করুন');
+  await p.click('button[aria-pressed]:has-text("সব")');
+  await p.screenshot({ path: S + 'import-preview-all.png', fullPage: true });
+  await p.click('button:has-text("নিশ্চিত করে Import করুন")');
+  await p.waitForSelector('text=Import সম্পন্ন');
+  const res = await p.locator('text=নতুন যুক্ত').textContent();
+  log('import result:', res);
+  assert(/নতুন যুক্ত ৩০ জন · সংশোধিত ১ জন/.test(res), 'import created 30 & updated 1, skipped dup+error');
+
+  // ---- list: pagination, filters, search
+  await p.goto(base + '/ledger/sathi/members');
+  await p.waitForSelector('text=মোট ৩৪ জন');
+  assert(await p.locator('text=পাতা ১ / ২').count() === 1, 'pagination shows 2 pages');
+  await p.click('button[aria-label="পরের পাতা"]');
+  await p.waitForSelector('text=পাতা ২ / ২');
+  assert((await p.locator('tbody tr').count()) === 9, 'page 2 has 9 rows');
+  await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', 'WARD');
+  await p.waitForSelector('text=মোট ১৯ জন');
+  log('ok level=WARD → 19');
+  await p.locator('select').filter({ hasText: 'সকল ওয়ার্ড' }).selectOption({ label: 'উত্তর থানা / ইসিই' });
+  await p.waitForSelector('text=মোট ৪ জন');
+  log('ok unit=ইসিই → 4');
+  await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', '');
+  await p.fill('input[aria-label="খুঁজুন"]', 'বান্না');
+  await p.waitForSelector('text=মোট ১ জন');
+  assert(await p.locator('td >> text=হাসানুল বান্না (সংশোধিত)').count() === 1, 'search works and import update applied');
+  await p.fill('input[aria-label="খুঁজুন"]', '');
+  await p.waitForTimeout(1500);
+  await p.waitForSelector('text=মোট ৩৪ জন');
+  await p.screenshot({ path: S + 'members-list.png', fullPage: true });
+
+  // ---- bulk edit + bulk transfer (first two on page 1 in unit order)
+  const boxes = p.locator('tbody input[type=checkbox]');
+  await boxes.nth(0).check(); await boxes.nth(1).check();
+  await p.waitForSelector('text=২ জন নির্বাচিত');
+  await p.click('button:has-text("একসাথে সম্পাদনা")');
+  await p.check('text=Department পরিবর্তন করুন');
+  await p.fill('input[aria-label="Department"]', 'বাল্ক-বিভাগ');
+  await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
+  await p.waitForSelector('td >> text=বাল্ক-বিভাগ');
+  assert(await p.locator('td:text-is("বাল্ক-বিভাগ")').count() === 2, 'bulk edit updated 2');
+  await boxes.nth(0).check(); await boxes.nth(1).check();
+  await p.click('button:has-text("ইউনিট পরিবর্তন")');
+  await p.selectOption('#tr-unit', { label: '   শহিদুল হল (উপশাখা)' });
+  await p.click('role=dialog >> button:has-text("পরিবর্তন করুন")');
+  await p.waitForTimeout(800);
+  assert(await p.locator('td:text-is("উত্তর থানা / ইসিই / শহিদুল হল")').count() === 2, 'bulk transfer moved 2 to উপশাখা');
+
+  // ---- export download
+  const [dl] = await Promise.all([p.waitForEvent('download'), (async () => { await p.click('button:has-text("ব্যবস্থাপনা")'); await p.click('text=Excel-এ Export'); })()]);
+  const exPath = S + 'export.xlsx'; await dl.saveAs(exPath);
+  const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.readFile(exPath);
+  assert(wb2.getWorksheet('জনশক্তি').rowCount === 35, 'export has 34 members + header');
+
+  // ---- member detail: promote to সদস্য, history kept
+  // M-00001 was transferred today → same-day ledger change is correctly refused; verify the message
+  await p.goto(base + '/ledger/sathi/members?q=M-00001');
+  await p.click('td a:has-text("আব্দুল্লাহ আল মাহমুদ")');
+  await p.waitForSelector('text=সম্পূর্ণ ইতিহাস');
+  await p.click('button:has-text("স্তর পরিবর্তন")');
+  await p.selectOption('#cl-ledger', 'SODOSSO');
+  await p.click('role=dialog >> button:has-text("পরিবর্তন করুন")');
+  await p.waitForSelector('role=dialog >> .bg-rose-50'); const refusal = await p.locator('role=dialog >> .bg-rose-50').textContent();
+  log('same-day change refused with:', refusal);
+  await p.click('role=dialog >> button:has-text("বাতিল")');
+  await p.goto(base + '/ledger/sathi/members?q=M-00002');
+  await p.click('td a:has-text("হাসানুল বান্না")');
+  await p.waitForSelector('text=সম্পূর্ণ ইতিহাস');
+  await p.click('button:has-text("স্তর পরিবর্তন")');
+  await p.selectOption('#cl-ledger', 'SODOSSO');
+  await p.click('role=dialog >> button:has-text("পরিবর্তন করুন")');
+  await p.waitForURL('**/ledger/sodosso/members/**');
+  await p.waitForSelector('text=সম্পূর্ণ ইতিহাস');
+  assert(await p.locator('text=M-00002').count() >= 1, 'same permanent ID after promotion');
+  assert(await p.locator('ol >> text=সাথী').count() >= 1 && await p.locator('ol >> text=সদস্য').count() >= 1, 'history shows সাথী and সদস্য periods');
+  await p.screenshot({ path: S + 'member-history.png', fullPage: true });
+
+  // ---- deactivate someone + status filter
+  await p.goto(base + '/ledger/sathi/members?q=বিদ্যুৎ');
+  await p.click('td a:has-text("বিদ্যুৎ আলী")');
+  await p.click('button:has-text("নিষ্ক্রিয়")');
+  await p.fill('#de-reason', 'অন্যত্র চলে গেছেন');
+  await p.click('role=dialog >> button:has-text("নিষ্ক্রিয় করুন")');
+  await p.waitForSelector('button:has-text("পুনরায় সক্রিয়")');
+  await p.goto(base + '/ledger/sathi/members?status=INACTIVE');
+  await p.waitForSelector('text=মোট ১ জন');
+  log('ok inactive filter');
+
+  // ---- by-unit counts
+  await p.goto(base + '/ledger/sathi/by-unit');
+  await p.waitForSelector('text=মোট ৩২');
+  await p.screenshot({ path: S + 'by-unit.png', fullPage: true });
+  log('ok by-unit total 32 active sathi');
+
+  // ---- mobile
+  const m = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  await m.addCookies(await ctx.cookies());
+  const mp = await m.newPage();
+  mp.on('pageerror', (e) => errors.push('mobile: ' + e.message));
+  for (const [path, name, wait] of [
+    ['/ledger/sathi/members', 'm-members', 'text=মোট ৩২ জন'],
+    ['/ledger/sathi/by-unit', 'm-by-unit', 'text=মোট ৩২'],
+    ['/ledger/sathi/import', 'm-import', 'text=Template'],
+    ['/ledger/sathi/bulk-add', 'm-bulk', 'text=সারি ১'],
+    ['/dashboard', 'm-dashboard', 'text=লেজার মডিউল'],
+  ]) {
+    await mp.goto(base + path); await mp.waitForSelector(wait);
+    const sw = await mp.evaluate(() => document.documentElement.scrollWidth);
+    assert(sw <= 390, `mobile ${path} no horizontal scroll (${sw})`);
+    await mp.screenshot({ path: S + name + '.png', fullPage: true });
+  }
+  await mp.goto(base + '/ledger/sathi/members');
+  await mp.waitForSelector('text=মোট ৩২ জন');
+  await mp.locator('ul.md\\:hidden a').first().click();
+  await mp.waitForSelector('text=সম্পূর্ণ ইতিহাস');
+  assert(await mp.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile detail no horizontal scroll');
+  await mp.screenshot({ path: S + 'm-detail.png', fullPage: true });
+  await mp.goto(base + '/ledger/sathi/members');
+  await mp.click('button:has-text("নতুন সাথী")');
+  await mp.waitForSelector('#mf-name');
+  await mp.screenshot({ path: S + 'm-add-dialog.png' });
+
+  console.log('console/page errors:', errors);
+  await b.close();
+  if (errors.length) process.exit(2);
+})().catch((e) => { console.error('FAIL', e); process.exit(1); });

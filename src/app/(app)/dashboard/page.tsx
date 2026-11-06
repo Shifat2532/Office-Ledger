@@ -4,7 +4,7 @@ import { CalendarDays, Clock, Network, Users } from "lucide-react";
 import { requirePageAuth } from "@/server/auth/page-auth";
 import { getDashboard } from "@/server/services/dashboard";
 import { bnMonthYear, toBnDigits } from "@/lib/bn";
-import { LEDGER_LABEL, LEVEL_LABEL, ledgersForLevel, levelsFrom } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_SLUG, LEVEL_LABEL, ledgersForLevel, levelsFrom } from "@/lib/org-levels";
 
 export const metadata: Metadata = { title: "ড্যাশবোর্ড" };
 
@@ -38,11 +38,15 @@ export default async function DashboardPage() {
         <h2 className="mb-3 text-base font-semibold text-slate-800">লেজার মডিউল</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {ledgers.map((l) => (
-            <div key={l} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <Link
+              key={l}
+              href={`/ledger/${LEDGER_SLUG[l]}/members`}
+              className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand-600 hover:shadow"
+            >
               <p className="text-lg font-semibold text-slate-900">{LEDGER_LABEL[l]} লেজার</p>
               <p className="mt-1 text-sm text-slate-500">{toBnDigits(data.workforce[l] ?? 0)} জন সক্রিয়</p>
-              <p className="mt-4 text-xs text-amber-700">জনশক্তি ব্যবস্থাপনা পরবর্তী ধাপে (Phase 2) চালু হবে</p>
-            </div>
+              <p className="mt-4 text-xs text-slate-400">উপস্থিতি ও রিপোর্ট পরবর্তী ধাপে যুক্ত হবে</p>
+            </Link>
           ))}
         </div>
       </section>
@@ -75,6 +79,14 @@ export default async function DashboardPage() {
           <div className="space-y-2">
             <Link href="/settings/structure" className="block rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-600 hover:bg-brand-50">
               সাংগঠনিক কাঠামো পরিচালনা
+            </Link>
+            {ledgers.map((l) => (
+              <Link key={l} href={`/ledger/${LEDGER_SLUG[l]}/bulk-add`} className="block rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-600 hover:bg-brand-50">
+                নতুন {LEDGER_LABEL[l]} যুক্ত করুন
+              </Link>
+            ))}
+            <Link href={`/ledger/${LEDGER_SLUG[ledgers[0]!]}/import`} className="block rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-600 hover:bg-brand-50">
+              Excel থেকে Import
             </Link>
           </div>
         </section>

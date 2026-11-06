@@ -46,6 +46,10 @@ npm test            # vitest run
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
 npm run build       # production build
+
+# Browser E2E (needs a running server + Playwright/Chromium)
+npm run build && npm start &
+BASE_URL=http://localhost:3000 npm run e2e
 ```
 
 ## Environment variables

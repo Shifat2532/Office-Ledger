@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AppError } from "./errors";
 import { resolveSession, SESSION_COOKIE, type AuthContext } from "./auth/session";
 import { rateLimit } from "./rate-limit";
+import { ledgerFromSlug } from "@/lib/org-levels";
 
 export function clientIp(req: NextRequest): string | null {
   const fwd = req.headers.get("x-forwarded-for");
@@ -86,5 +87,21 @@ export function authedRoute<P = Record<string, string>>(handler: AuthedHandler<P
     const auth = await resolveSession(req.cookies.get(SESSION_COOKIE)?.value);
     if (!auth) throw new AppError("UNAUTHENTICATED", "অনুগ্রহ করে আবার লগইন করুন");
     return handler(req, { ...c, auth: { ...auth, ip: c.ip } });
+  });
+}
+
+export function ledgerParam(slug: string) {
+  const l = ledgerFromSlug(slug);
+  if (!l) throw new AppError("NOT_FOUND", "লেজার পাওয়া যায়নি");
+  return l;
+}
+
+export function xlsxResponse(buf: Buffer, fileName: string) {
+  return new Response(new Uint8Array(buf), {
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="export.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "cache-control": "no-store",
+    },
   });
 }

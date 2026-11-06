@@ -2,8 +2,12 @@ import type { OrgUnit } from "@prisma/client";
 import type { Tx } from "../db";
 import type { AuthContext } from "../auth/session";
 import { AppError } from "../errors";
+import type { LedgerType } from "@prisma/client";
+import { ledgersForLevel } from "@/lib/org-levels";
 
 export type ScopeCtx = Pick<AuthContext, "userId" | "accountId" | "scopeOrgUnitId"> & { ip?: string | null };
+/** Context for ledger operations: also needs the scope level to decide which ledgers are allowed. */
+export type LedgerCtx = ScopeCtx & Pick<AuthContext, "scopeLevel">;
 
 /**
  * Loads an org unit only if it belongs to the caller's account AND lies inside the
@@ -30,4 +34,10 @@ export async function scopeUnitIds(tx: Tx, ctx: ScopeCtx, rootId = ctx.scopeOrgU
     select: { descendantId: true },
   });
   return rows.map((r) => r.descendantId);
+}
+
+export function assertLedgerAllowed(ctx: LedgerCtx, ledger: LedgerType) {
+  if (!ledgersForLevel(ctx.scopeLevel).includes(ledger)) {
+    throw new AppError("FORBIDDEN", "এই লেজারে আপনার প্রবেশাধিকার নেই");
+  }
 }

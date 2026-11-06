@@ -3,15 +3,18 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { BookOpenCheck, LayoutDashboard, LogOut, Menu, Network, X } from "lucide-react";
+import { BookOpenCheck, BookUser, LayoutDashboard, LogOut, Menu, Network, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { LEVEL_LABEL, type OrgLevelKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_SLUG, ledgersForLevel, LEVEL_LABEL, type OrgLevelKey } from "@/lib/org-levels";
 
-const NAV = [
-  { href: "/dashboard", label: "ড্যাশবোর্ড", icon: LayoutDashboard },
-  { href: "/settings/structure", label: "সাংগঠনিক কাঠামো", icon: Network },
-];
+function navFor(level: OrgLevelKey) {
+  return [
+    { href: "/dashboard", label: "ড্যাশবোর্ড", icon: LayoutDashboard },
+    ...ledgersForLevel(level).map((l) => ({ href: `/ledger/${LEDGER_SLUG[l]}`, label: `${LEDGER_LABEL[l]} লেজার`, icon: BookUser })),
+    { href: "/settings/structure", label: "সাংগঠনিক কাঠামো", icon: Network },
+  ];
+}
 
 export function AppShell({ accountName, username, level, children }: { accountName: string; username: string; level: OrgLevelKey; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -26,7 +29,7 @@ export function AppShell({ accountName, username, level, children }: { accountNa
 
   const nav = (
     <nav className="space-y-1">
-      {NAV.map(({ href, label, icon: Icon }) => {
+      {navFor(level).map(({ href, label, icon: Icon }) => {
         const active = pathname === href || pathname.startsWith(href + "/");
         return (
           <Link

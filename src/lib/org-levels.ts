@@ -44,3 +44,10 @@ export const LEDGER_LABEL: Record<LedgerKey, string> = {
 export function ledgersForLevel(level: OrgLevelKey): LedgerKey[] {
   return level === "SHAKHA" || level === "THANA" ? ["SODOSSO", "SATHI", "KORMI"] : ["KORMI"];
 }
+
+export const LEDGER_SLUG: Record<LedgerKey, string> = { SODOSSO: "sodosso", SATHI: "sathi", KORMI: "kormi" };
+
+export function ledgerFromSlug(slug: string): LedgerKey | null {
+  const k = (Object.keys(LEDGER_SLUG) as LedgerKey[]).find((l) => LEDGER_SLUG[l] === slug);
+  return k ?? null;
+}

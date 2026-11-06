@@ -69,11 +69,14 @@ model Account {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
   rootLevel OrgLevel
+  /// Last issued person sequence number (for human-readable person codes).
+  personSeq Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   users          User[]
   orgUnits       OrgUnit[]
+  persons        Person[]
   members        Member[]
   programmes     Programme[]
   sessions       ProgrammeSession[]
@@ -169,37 +172,61 @@ model OrgUnitClosure {
   @@map("org_unit_closure")
 }
 
-model Member {
-  id               String       @id @default(uuid()) @db.Uuid
-  accountId        String       @db.Uuid
-  ledgerType       LedgerType
+/// A real person. The identity (id + code) never changes, even when the person
+/// moves between ledgers (কর্মী → সাথী → সদস্য) or between org units.
+model Person {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @db.Uuid
+  /// Per-account sequence; `code` is its display form (e.g. M-00042).
+  seq              Int
+  code             String
   name             String
   /// Whitespace-collapsed, lower-cased name used for duplicate detection.
   nameNormalized   String
   mobile           String?
-  /// Digits-only, country-code-stripped mobile used for duplicate detection.
+  /// Local 11-digit form (01XXXXXXXXX) or digits only, for duplicate detection.
   mobileNormalized String?
   department       String?
   series           String?
-  joiningDate      DateTime     @db.Date
-  /// Last day the member counts in this ledger (deactivation or promotion).
-  leftDate         DateTime?    @db.Date
-  status           MemberStatus @default(ACTIVE)
-  statusReason     String?
-  /// When promoted (e.g. কর্মী → সাথী), the new ledger record points back here.
-  promotedFromId   String?      @unique @db.Uuid
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  memberships Member[]
+
+  @@unique([accountId, seq])
+  @@unique([accountId, code])
+  @@index([accountId, nameNormalized])
+  @@index([accountId, mobileNormalized])
+  @@map("persons")
+}
+
+/// One period of a person in one ledger. A promotion closes the current record
+/// (status PROMOTED, leftDate) and opens a new one linked by `promotedFromId`.
+/// Attendance always references the membership that was valid at that time.
+model Member {
+  id             String       @id @default(uuid()) @db.Uuid
+  accountId      String       @db.Uuid
+  personId       String       @db.Uuid
+  ledgerType     LedgerType
+  joiningDate    DateTime     @db.Date
+  /// Last day the membership counts (deactivation or promotion). Inclusive.
+  leftDate       DateTime?    @db.Date
+  status         MemberStatus @default(ACTIVE)
+  statusReason   String?
+  promotedFromId String?      @unique @db.Uuid
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   account      Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  person       Person             @relation(fields: [personId], references: [id], onDelete: Restrict)
   promotedFrom Member?            @relation("Promotion", fields: [promotedFromId], references: [id], onDelete: Restrict)
   promotedTo   Member?            @relation("Promotion")
   assignments  MemberAssignment[]
   attendance   Attendance[]
 
   @@index([accountId, ledgerType, status])
-  @@index([accountId, ledgerType, nameNormalized])
-  @@index([accountId, mobileNormalized])
+  @@index([personId])
   @@map("members")
 }
 

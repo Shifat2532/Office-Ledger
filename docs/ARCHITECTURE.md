@@ -44,8 +44,9 @@ Prisma ORM  ──►  PostgreSQL 16  (constraints, triggers, closure table)
 | `auth_sessions` | Server-side sessions keyed by **SHA-256 of the cookie token**. |
 | `org_units` | Adjacency list (`parentId`, `level`, `name`, `archivedAt`). |
 | `org_unit_closure` | Every (ancestor, descendant, depth) pair incl. self, maintained by a trigger. |
-| `members` | A person in one ledger (`ledgerType`), with `joiningDate`, `leftDate`, `status` (ACTIVE/INACTIVE/PROMOTED), optional mobile, free-text department/series. |
-| `member_assignments` | Which unit a member belonged to over time (`effectiveFrom`..`effectiveTo`). |
+| `persons` | A real person: **permanent identity** (`id` + per-account code `M-00001`), name, mobile, free-text Department/Series. Never changes on promotion or transfer. |
+| `members` | One **membership period** of a person in one ledger (`ledgerType`): `joiningDate`, `leftDate` (inclusive), `status` (ACTIVE/INACTIVE/PROMOTED), `promotedFromId`. Attendance references the membership valid at the time. |
+| `member_assignments` | Which unit a membership belonged to over time (`effectiveFrom`..`effectiveTo`, inclusive). |
 | `programmes` | Programme catalogue per account + ledger (ACTIVE / INACTIVE / ARCHIVED). |
 | `programme_sessions` | One held occurrence of a programme on a date (many per month allowed). |
 | `attendance` | Status per (session, member): PRESENT / LEAVE / ABSENT / LATE + the member's unit snapshot. No row = **not recorded**. |
@@ -56,7 +57,7 @@ Prisma ORM  ──►  PostgreSQL 16  (constraints, triggers, closure table)
 
 ### Integrity rules enforced by the database
 
-These are in `prisma/migrations/*_init/migration.sql` and hold even if application code has a bug:
+These are in `prisma/migrations/*/migration.sql` and hold even if application code has a bug:
 
 * Exactly **one root unit per account**.
 * A child's level must be **exactly one below** its parent, the parent must be in
@@ -65,7 +66,12 @@ These are in `prisma/migrations/*_init/migration.sql` and hold even if applicati
   not allowed, so the closure table can't go stale.
 * Active sibling names are unique (case-insensitive, trimmed); archived names are freed.
 * Programme names are unique per account + ledger.
-* A member's assignment periods **cannot overlap** (GiST exclusion constraint).
+* A member's assignment periods **cannot overlap** (GiST exclusion constraint), and
+  must lie inside the membership period and the same account (trigger).
+* A person has **at most one ACTIVE membership**, and membership periods of one person
+  **never overlap**. Memberships must belong to the person's account (composite FK).
+* `status = ACTIVE` ⇔ `leftDate IS NULL`.
+* Attendance rows can't cross accounts (trigger).
 * One attendance record per (session, member) (unique constraint).
 * `leftDate ≥ joiningDate`, valid assignment ranges, a note has exactly one parent.
 * Foreign keys are `RESTRICT` for anything history depends on, so a unit, member or
@@ -80,9 +86,21 @@ These are in `prisma/migrations/*_init/migration.sql` and hold even if applicati
   archived together with it (or after it).
 * Moving a member to another unit closes the old assignment and opens a new one.
   Attendance keeps `orgUnitIdSnapshot`, so old reports keep their original grouping.
-* Promotion (e.g. কর্মী → সাথী) closes the old ledger record (`status = PROMOTED`,
-  `leftDate`) and creates a new record linked by `promotedFromId`. Old attendance is
-  untouched.
+* Promotion (e.g. কর্মী → সাথী) closes the old membership (`status = PROMOTED`,
+  `leftDate = effectiveDate - 1`) and opens a new one for the **same person** linked by
+  `promotedFromId`. Old attendance stays with the old membership.
+* Deactivation closes the membership; reactivation opens a new period for the same person.
+* **Past-month protection** (`history-guard.ts`): every workforce change has an
+  effective date range during which it changes session rosters (joining, transfer,
+  deactivation, promotion, joining-date correction). A change is rejected if that range
+  touches an existing programme session **held before the current month** that covers
+  the affected unit(s). It is also rejected if it contradicts the member's own
+  recorded attendance (even in the current month). Effective dates can't be in the future.
+* **Excel import** only creates people/memberships and updates name, mobile,
+  Department, Series, plus unit transfers with an explicit effective date that pass
+  the guard. It can never change joining dates, statuses or attendance. Confirming
+  re-analyses the file inside a transaction and aborts if anything changed since the
+  preview.
 * **Joining date rule:** a member appears in a month's sheet only if
   `joiningDate ≤ last day of month` and (`leftDate` is null or `≥ first day of month`).
 
@@ -103,7 +121,20 @@ These are in `prisma/migrations/*_init/migration.sql` and hold even if applicati
   the caller's account **and** under the caller's scope unit (closure join). Other
   ids return 404, so a caller can't tell whether another tenant's unit exists.
 * **Headers**: `X-Frame-Options: DENY`, `nosniff`, strict referrer, permissions policy.
-* **Audit log**: account creation, logins/failed logins/lockouts, every structure change.
+* **Audit log**: account creation, logins/failed logins/lockouts, every structure
+  change, every workforce change (with before/after), Excel exports and imports.
+* **Ledger access**: শাখা/থানা scopes may use all three ledgers; ওয়ার্ড/উপশাখা only কর্মী.
+  This is enforced in the backend for every list, mutation, import and export.
+* **Uploads**: Excel only (`.xlsx` magic bytes), at most 5 MB and 5,000 rows. Import batches
+  are private to the user who uploaded them and expire after 30 minutes.
+
+## Duplicate detection
+
+A new or edited person is flagged when another person in the same account (any
+ledger, any status) has the **same mobile** (normalised: Bangla digits and +880 are
+handled), or the **same normalised name in the same org unit**. The user sees the
+candidates and can still save explicitly (`allowDuplicate`, `allowDuplicateRows`,
+`includeDuplicateRows`). Bulk add and import also detect duplicates *within* the batch.
 
 ## Code layout
 
@@ -116,4 +147,5 @@ src/components/         UI kit
 src/lib/                shared client/server code (levels, validation, Bangla helpers)
 src/server/             server-only: db, auth, http wrappers, services
 tests/                  Vitest integration tests (real PostgreSQL)
+e2e/                    Playwright browser E2E script (run against a live server)
 ```

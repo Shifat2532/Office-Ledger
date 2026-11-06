@@ -16,6 +16,6 @@ beforeEach(async () => {
   resetRateLimits();
   await db.$executeRawUnsafe(`
     TRUNCATE TABLE "audit_logs", "notes", "attendance", "monthly_reports", "programme_sessions",
-      "programmes", "member_assignments", "members", "import_batches", "auth_sessions", "users",
+      "programmes", "member_assignments", "members", "persons", "import_batches", "auth_sessions", "users",
       "org_unit_closure", "org_units", "accounts" RESTART IDENTITY CASCADE`);
 });
