@@ -1,0 +1,90 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { AppError } from "./errors";
+import { resolveSession, SESSION_COOKIE, type AuthContext } from "./auth/session";
+import { rateLimit } from "./rate-limit";
+
+export function clientIp(req: NextRequest): string | null {
+  const fwd = req.headers.get("x-forwarded-for");
+  return (fwd ? fwd.split(",")[0]!.trim() : req.headers.get("x-real-ip")) || null;
+}
+
+/**
+ * CSRF defence for state-changing requests: the Origin header must match this
+ * app (APP_ORIGIN or the Host header). Combined with SameSite=Lax cookies and a
+ * JSON-only body requirement this blocks cross-site form/fetch submissions.
+ */
+function checkOrigin(req: NextRequest) {
+  const origin = req.headers.get("origin");
+  if (!origin) throw new AppError("BAD_ORIGIN", "অনুরোধের উৎস যাচাই করা যায়নি");
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    throw new AppError("BAD_ORIGIN", "অনুরোধের উৎস যাচাই করা যায়নি");
+  }
+  const allowed = new Set<string>();
+  const reqHost = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (reqHost) allowed.add(reqHost);
+  if (process.env.APP_ORIGIN) {
+    try {
+      allowed.add(new URL(process.env.APP_ORIGIN).host);
+    } catch {
+      /* ignore malformed env */
+    }
+  }
+  if (!allowed.has(host)) throw new AppError("BAD_ORIGIN", "অনুরোধের উৎস যাচাই করা যায়নি");
+}
+
+export async function readJson(req: NextRequest): Promise<unknown> {
+  const ct = req.headers.get("content-type") ?? "";
+  if (!ct.includes("application/json")) throw new AppError("VALIDATION", "JSON ফরম্যাটে তথ্য পাঠাতে হবে");
+  const text = await req.text();
+  if (text.length > 2_000_000) throw new AppError("VALIDATION", "তথ্যের আকার অনেক বড়");
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new AppError("VALIDATION", "অবৈধ JSON");
+  }
+}
+
+export function errorResponse(e: unknown) {
+  if (e instanceof AppError) {
+    return NextResponse.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status });
+  }
+  console.error(e);
+  return NextResponse.json(
+    { error: { code: "INTERNAL", message: "সার্ভারে একটি অপ্রত্যাশিত সমস্যা হয়েছে" } },
+    { status: 500 },
+  );
+}
+
+type Handler<P> = (req: NextRequest, ctx: { params: P; ip: string | null }) => Promise<Response>;
+type AuthedHandler<P> = (req: NextRequest, ctx: { params: P; ip: string | null; auth: AuthContext }) => Promise<Response>;
+
+const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** Wraps a public route handler with origin checks, rate limiting and error mapping. */
+export function publicRoute<P = Record<string, string>>(
+  handler: Handler<P>,
+  opts: { limit?: { key: string; max: number; windowMs: number } } = {},
+) {
+  return async (req: NextRequest, routeCtx: { params: Promise<P> }) => {
+    try {
+      if (MUTATING.has(req.method)) checkOrigin(req);
+      const ip = clientIp(req);
+      if (opts.limit) rateLimit(`${opts.limit.key}:${ip ?? "unknown"}`, opts.limit.max, opts.limit.windowMs);
+      return await handler(req, { params: await routeCtx.params, ip });
+    } catch (e) {
+      return errorResponse(e);
+    }
+  };
+}
+
+/** Like publicRoute but requires a valid session; the auth context is passed in. */
+export function authedRoute<P = Record<string, string>>(handler: AuthedHandler<P>) {
+  return publicRoute<P>(async (req, c) => {
+    const auth = await resolveSession(req.cookies.get(SESSION_COOKIE)?.value);
+    if (!auth) throw new AppError("UNAUTHENTICATED", "অনুগ্রহ করে আবার লগইন করুন");
+    return handler(req, { ...c, auth: { ...auth, ip: c.ip } });
+  });
+}
