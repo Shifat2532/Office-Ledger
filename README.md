@@ -107,6 +107,14 @@ docker compose --env-file .env.docker exec -it app node scripts/reset-password.m
 The command asks you to retype the username. It signs the user out everywhere and is
 recorded in the audit log. Users can change their own password under **অ্যাকাউন্ট সেটিংস**.
 
+## Integrity check (read-only)
+
+```bash
+docker compose --env-file .env.docker exec app node scripts/check-integrity.mjs   # exit 0 = OK
+```
+
+Keep the "Locked-month fingerprints" output from before an upgrade and compare it afterwards.
+
 ## Security notes
 
 - Never commit `.env` or `.env.docker`. Only the `*.example` files are tracked.

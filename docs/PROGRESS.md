@@ -161,3 +161,21 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
   - New permission-matrix test over HTTP with real cookies. A thana admin and another account each try about 37 calls on foreign resources, and every one is refused (403/404). List endpoints, the sheet, reports, notes and the Excel export contain only own data. Every mutating route rejects 3 kinds of bad Origin, even with a valid cookie. SQL metacharacters are treated as data. Tampered cookies get 401. Database snapshots are unchanged after every attack.
   - New `e2e/security.e2e.cjs`: stored XSS payloads in unit, member, programme, session title and note never execute on 11 pages or in the history dialog, and are shown literally. The preview iframe is fully sandboxed. Password-change UI works end-to-end. With `ALLOW_SIGNUP` off, the link, wizard and API are closed.
   - Regression: 135 Vitest tests and all 5 E2E suites pass with the new CSP, with no console errors.
+
+### Step 3: Data integrity ✅
+- New `scripts/check-integrity.mjs` runs read-only (READ ONLY transaction) with 13 checks plus locked-month fingerprints:
+  - closure table
+  - hierarchy, root, user scope
+  - membership status, one active per person, no overlap
+  - assignment timeline: starts on joining date, contiguous, ends on leftDate
+  - attendance vs. membership, ledger, date and unit snapshot; no marks on future sessions
+  - latest history event equals the current cell
+  - session and programme, archive flag, note parent
+- Run on the dev DB (30 accounts, 3,304 persons, 3,327 assignments, 2,469 attendance, 2,489 events): **0 violations**.
+- New tests (`tests/integrity.test.ts`):
+  - A realistic workflow with two locked months, followed by every allowed operation this month and all report formats, ends with 0 violations. The locked-month fingerprints are byte-for-byte identical before and after.
+  - The checker itself changes nothing.
+  - Corruption made directly in SQL (missing closure row, membership closed without its assignment, joining date moved after recorded attendance) is detected.
+  - Constraint, trigger and index inventory is checked, so an incomplete migration cannot slip through.
+  - 10 kinds of bad direct DB writes are rejected, including rewriting or deleting attendance history, a second root, moving a unit, and a wrong unit snapshot.
+- Regression: 140/140 Vitest. No application code changed in this step.

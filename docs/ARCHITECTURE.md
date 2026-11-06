@@ -252,6 +252,22 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   cannot be changed by anyone. Enabling it later means adding request/approve
   endpoints and passing the id through, with audit logging already in place.
 
+## Integrity verification
+
+`scripts/check-integrity.mjs` (also `npm run check-integrity`, and present in the Docker image)
+re-verifies everything from the raw tables inside a **READ ONLY** transaction. Checks:
+* the closure table equals the recomputed hierarchy;
+* level, root and scope rules;
+* membership status and overlaps;
+* the assignment timeline (starts on joining, contiguous, ends on leftDate);
+* attendance vs. membership, ledger, date and unit snapshot;
+* the latest audit event equals the current cell;
+* session and programme consistency, and the note parent.
+
+It also prints a SHA-256 fingerprint per locked month (sessions + attendance incl.
+versions + event counts). Run it before and after a deployment: identical fingerprints
+prove history did not change. The exit code is 0 when everything holds, 1 on violations.
+
 ## Duplicate detection
 
 A new or edited person is flagged when another person in the same account (any
