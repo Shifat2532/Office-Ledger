@@ -94,6 +94,11 @@ ledger.example.org {
 }
 ```
 
+**Memory:** a PDF with `PDF_MAX_PAGES=200` uses up to ~2.1 GB in the container (measured in the Docker test).
+Use a server with at least 4 GB of RAM (8 GB recommended). On a 2 GB server set `PDF_MAX_PAGES=60`.
+If the PDF renderer runs out of memory, the user gets a clear message and the app keeps running.
+See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
 **Updating:** run `git pull && docker compose --env-file .env.docker up -d --build`.
 New migrations are applied automatically.
 

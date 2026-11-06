@@ -31,8 +31,14 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   serverExternalPackages: ["@node-rs/argon2", "playwright-core", "exceljs"],
-  // Fonts embedded into PDF reports are read from disk at runtime.
-  outputFileTracingIncludes: { "/api/ledgers/[ledger]/reports/[kind]": ["./assets/fonts/**"] },
+  // Fonts embedded into PDF reports are read from disk at runtime. generator-function / async-function (pulled in
+  // by exceljs → unzipper) export "./require.mjs" under Node 22's "module-sync"
+  // condition, which Next's file tracer does not follow — include them explicitly or
+  // every route that loads exceljs fails in the standalone (Docker) build.
+  outputFileTracingIncludes: {
+    "/api/ledgers/[ledger]/reports/[kind]": ["./assets/fonts/**"],
+    "/**": ["./node_modules/generator-function/**", "./node_modules/async-function/**"],
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

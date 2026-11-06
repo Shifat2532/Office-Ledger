@@ -113,3 +113,28 @@ DATABASE_URL=postgresql://…/office_ledger_perf npx vitest run -c vitest.perf.c
 ```
 
 `bench.mjs` restarts the local PostgreSQL cluster for the cold runs. Do not run it on a production server.
+
+## 8. Docker container measurements (Phase 6, step 5)
+
+These were measured on the production image (`node server.js`, Chromium headless-shell inside the image). The perf dataset was copied into a separate database in the container's own Postgres. Memory is the container cgroup peak (`memory.max_usage_in_bytes`), which includes Chromium; RSS was sampled every 100 ms.
+
+| Scenario | No limit | 4 GB limit | 2 GB limit | 2 GB + `PDF_MAX_PAGES=60` |
+|---|---|---|---|---|
+| 12-month JSON | 0.9 s, 335 MB | 0.86 s, 281 MB | 0.87 s, 281 MB | 0.85 s, 261 MB |
+| Monthly PDF, 151 pages | 8.6 s, **2,162 MB** | 7.2 s, 2,047 MB | 7.1 s, 2,036 MB (at the limit) | 409 refusal, 0.37 s |
+| 12-month PDF, whole shakha | 409 refusal (~1,345 pages) | 409 refusal | 409 refusal | 409 refusal |
+| 12-month PDF, one thana (182 pages) | 7.5 s, 2,084 MB | 6.5 s, 1,965 MB | 6.9 s, 1,950 MB | 409 refusal |
+| Monthly Excel | 0.83 s, 607 MB | 0.93 s, 437 MB | 1.0 s, 424 MB | 0.99 s, 362 MB |
+| 12-month Excel | 2.8 s, 1,464 MB | 3.0 s, 967 MB | 3.3 s, 943 MB | 3.2 s, 903 MB |
+
+There were no OOM kills and no restarts in any of these columns.
+
+**Behaviour under a real out-of-memory condition (1.5 GB limit, 151-page PDF):**
+- The kernel kills Chromium's renderer.
+- The Node server, the container and the user's session keep working.
+- The user gets a clear Bangla 409 message (`PDF_RENDER_FAILED`): use a filter, or use Excel.
+- The next small PDF works immediately (0.5 s).
+- Excel for the full month works at 1.5 GB (1.0 s).
+
+**Conclusion:**
+- A 2 GB server only just manages the 200-page default. Use **4 GB+ RAM with the default**, or `PDF_MAX_PAGES=60` on 2 GB.

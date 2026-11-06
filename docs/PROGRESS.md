@@ -202,3 +202,29 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
   - All 5 E2E suites pass: ledger 26, programmes 22, attendance 27, reports 31, security 23 checks.
   - The guard was checked in the browser with `PDF_MAX_PAGES=1`.
 - **Waiting for approval:** full 12-month PDF via batched rendering (new dependency, architectural change).
+
+### Step 5: Docker production test ✅
+- **Setup:** the production image was built from the unchanged `Dockerfile`, in an isolated compose project `oltest` with its own volume, a random DB password and its own ports. The dev and production DBs were not touched.
+- **Bug found and fixed (standalone build only):** every route that loads exceljs failed in the container with `Cannot find module …/generator-function/require.mjs`. This affected reports (JSON, PDF, Excel), member export/import and the template.
+  - Cause: these packages use Node 22's `module-sync` export condition, which Next's file tracer does not follow.
+  - Fix: `next.config.ts` `outputFileTracingIncludes`.
+- **PDF out of memory:** when the renderer is OOM-killed, the user now gets a clear Bangla 409 (`PDF_RENDER_FAILED`) instead of a generic 500, and a dead browser is relaunched (`src/server/reports/pdf.ts`).
+- **Image contents:** `.dockerignore` now excludes `scripts/perf` (dev-only tools with a fixture password) and test output from the image.
+- **Verified in the container:**
+  - migrate applied all migrations, and "No pending migrations" on the second start
+  - healthcheck
+  - security headers
+  - all 5 E2E suites (26+22+27+31+23 checks, including closed sign-up)
+  - Bangla PDF: Noto Sans Bengali embedded and subset; conjuncts checked visually (ক্ষ, জ্ঞ, ন্দ্র, স্ত্রী, ষ্ণু, ঙ্ক, reph, ন্ত্র, ক্তি, হ্ম, ঋদ্ধি …)
+  - PDF and Excel downloads
+  - auth/API: 401/403/CSRF/tampered cookie/logout; `Secure` cookie with `COOKIE_SECURE=true`
+  - operator password reset (TTY only, audited) and integrity check
+- **Persistence:** after `restart` and after `down`/`up` (volume kept), the counts and the attendance checksum are identical and existing sessions stay valid. The container restarts automatically after the app process exits by itself. `docker stop` shuts down gracefully in 0.23 s.
+- **Memory:** see `PERFORMANCE.md` §8.
+- **Secrets:** none found.
+  - Image env has only `NODE_ENV`, `PORT` and similar; history contains no secrets.
+  - No `.env` files in the image.
+  - The test DB password appears 0 times in the image filesystem.
+  - No sandbox proxy settings or CA left behind.
+  - Runs as the non-root user `app`.
+- **Regression:** typecheck, lint, 142/142 Vitest.

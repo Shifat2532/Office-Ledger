@@ -48,6 +48,12 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Rendering failed mid-job — usually Chromium was killed for lack of memory. */
+const renderFailed = () =>
+  new AppError("CONFLICT", "PDF তৈরি করা যায়নি — সম্ভবত সার্ভারে পর্যাপ্ত মেমরি নেই। ইউনিট বা প্রোগ্রাম ফিল্টার দিয়ে ছোট PDF নিন, অথবা Excel নিন।", {
+    reason: "PDF_RENDER_FAILED",
+  });
+
 export async function htmlToPdf(html: string): Promise<Buffer> {
   return slot(async () => {
     let b: Browser;
@@ -56,7 +62,15 @@ export async function htmlToPdf(html: string): Promise<Buffer> {
     } catch {
       throw new AppError("CONFLICT", "PDF তৈরির জন্য Chromium চালু করা যায়নি। সার্ভার কনফিগারেশন (CHROMIUM_PATH) পরীক্ষা করুন।");
     }
-    const context = await b.newContext({ javaScriptEnabled: false });
+    let context: Awaited<ReturnType<Browser["newContext"]>>;
+    try {
+      context = await b.newContext({ javaScriptEnabled: false });
+    } catch (e) {
+      // The browser process died (e.g. killed for memory); relaunch on the next job.
+      browser = null;
+      console.error("PDF browser unavailable:", e);
+      throw renderFailed();
+    }
     try {
       await context.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
       const page = await context.newPage();
@@ -74,6 +88,11 @@ export async function htmlToPdf(html: string): Promise<Buffer> {
         margin: { top: "10mm", bottom: "12mm", left: "9mm", right: "9mm" },
       });
       return Buffer.from(pdf);
+    } catch (e) {
+      // The server keeps running; give the user a clear next step instead of a generic
+      // 500. The original error stays in the server log.
+      console.error("PDF rendering failed:", e);
+      throw renderFailed();
     } finally {
       await context.close().catch(() => {});
     }

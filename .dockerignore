@@ -8,3 +8,7 @@ node_modules
 docs/reference
 coverage
 *.log
+# Development-only tooling and test output: never part of the production image
+scripts/perf
+e2e/.output
+test-results
