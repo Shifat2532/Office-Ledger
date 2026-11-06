@@ -99,7 +99,7 @@ export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
           <h1 className="text-2xl font-semibold">একাধিক মাসের রিপোর্ট</h1>
           <p className="text-sm text-slate-500">{label} · নির্বাচিত মাসগুলোর সব প্রোগ্রাম এক ছকে — প্রতিটি সেশন মাস ও তারিখসহ</p>
         </div>
-        <ReportActions ledger={ledger} kind="multi" query={query} disabled={!data || !months.length} />
+        <ReportActions ledger={ledger} kind="multi" query={query} disabled={!data || !months.length} pdf={data?.pdf} />
       </div>
 
       <Card className="space-y-3 p-3">

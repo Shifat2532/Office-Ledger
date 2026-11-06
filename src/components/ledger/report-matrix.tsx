@@ -19,6 +19,7 @@ export type MatrixData = {
   rows: { personId: string; memberIds: string[]; code: string; name: string; unitId: string; cells: MatrixCell[]; totals: Counts }[];
   sessionTotals: Counts[];
   summary: Counts & { workforce: number; sessions: number; notApplicable: number };
+  pdf?: { allowed: boolean; estimatedPages: number; maxPages: number };
 };
 
 export type GroupLevel = OrgLevelKey | "" | "ALL";

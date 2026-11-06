@@ -11,21 +11,49 @@ import { Button, Card, Input, Spinner } from "@/components/ui";
 import { ledgerApi } from "./shared";
 
 /** Preview / PDF / Excel buttons for a report query string (without format). */
-export function ReportActions({ ledger, kind, query, disabled }: { ledger: LedgerKey; kind: "monthly" | "multi"; query: string; disabled?: boolean }) {
+export function ReportActions({
+  ledger,
+  kind,
+  query,
+  disabled,
+  pdf,
+}: {
+  ledger: LedgerKey;
+  kind: "monthly" | "multi";
+  query: string;
+  disabled?: boolean;
+  pdf?: { allowed: boolean; estimatedPages: number; maxPages: number };
+}) {
   const base = `${ledgerApi(ledger)}/reports/${kind}?${query}`;
   const cls = "inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium";
   if (disabled) return null;
+  const pdfOk = pdf?.allowed !== false;
   return (
-    <div className="flex flex-wrap gap-2">
-      <Link href={`/ledger/${LEDGER_SLUG[ledger]}/report-preview?kind=${kind}&${query}`} className={`${cls} bg-brand-700 text-white hover:bg-brand-800`}>
-        <Eye className="size-4" /> PDF প্রিভিউ
-      </Link>
-      <a href={`${base}&format=pdf`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
-        <FileDown className="size-4" /> PDF
-      </a>
-      <a href={`${base}&format=xlsx`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
-        <FileSpreadsheet className="size-4" /> Excel
-      </a>
+    <div className="space-y-1">
+      <div className="flex flex-wrap gap-2">
+        {pdfOk ? (
+          <>
+            <Link href={`/ledger/${LEDGER_SLUG[ledger]}/report-preview?kind=${kind}&${query}`} className={`${cls} bg-brand-700 text-white hover:bg-brand-800`}>
+              <Eye className="size-4" /> PDF প্রিভিউ
+            </Link>
+            <a href={`${base}&format=pdf`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+              <FileDown className="size-4" /> PDF
+            </a>
+          </>
+        ) : (
+          <span className={`${cls} cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400`} aria-disabled="true" data-testid="pdf-disabled">
+            <FileDown className="size-4" /> PDF
+          </span>
+        )}
+        <a href={`${base}&format=xlsx`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+          <FileSpreadsheet className="size-4" /> Excel
+        </a>
+      </div>
+      {!pdfOk && pdf && (
+        <p className="max-w-md text-xs text-amber-700" data-testid="pdf-too-large">
+          PDF-এর জন্য রিপোর্টটি অনেক বড় (আনুমানিক {toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ {toBnDigits(pdf.maxPages)})। ইউনিট বা প্রোগ্রাম ফিল্টার দিন, কম মাস বাছাই করুন, অথবা Excel নিন।
+        </p>
+      )}
     </div>
   );
 }

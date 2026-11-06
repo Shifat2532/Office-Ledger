@@ -37,6 +37,8 @@ services:
       # Public sign-up is disabled unless explicitly set to "true".
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
       CHROMIUM_PATH: ${CHROMIUM_PATH:-}
+      PDF_MAX_PAGES: ${PDF_MAX_PAGES:-200}
+      PDF_CONCURRENCY: ${PDF_CONCURRENCY:-1}
     ports:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
     depends_on:

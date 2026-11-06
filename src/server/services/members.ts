@@ -257,9 +257,15 @@ async function searchMembers(ctx: LedgerCtx, ledger: LedgerType, rawQuery: unkno
         ? Prisma.sql`p.seq`
         : q.sort === "joiningDate"
           ? Prisma.sql`m."joiningDate", p."nameNormalized"`
-          : Prisma.sql`array_position(${order}::uuid[], cur."orgUnitId"), p."nameNormalized", p.seq`;
+          : Prisma.sql`u.pos, p."nameNormalized", p.seq`;
 
+  // Unit filter + tree order come in as one array joined via unnest(), so the
+  // uuid[] cast runs once (a per-row cast made PostgreSQL's generic plan — used
+  // after 5 executions — ~6x slower).
+  const wanted = new Set(unitIds);
+  const ordered = order.filter((id) => wanted.has(id));
   const rows = await db.$queryRaw<{ id: string; total: bigint }[]>`
+    WITH u(id, pos) AS (SELECT * FROM unnest(${ordered}::uuid[]) WITH ORDINALITY)
     SELECT m.id, count(*) OVER () AS total
     FROM "members" m
     JOIN "persons" p ON p.id = m."personId"
@@ -267,9 +273,10 @@ async function searchMembers(ctx: LedgerCtx, ledger: LedgerType, rawQuery: unkno
       SELECT a."orgUnitId" FROM "member_assignments" a
       WHERE a."memberId" = m.id ORDER BY a."effectiveFrom" DESC LIMIT 1
     ) cur ON true
+    JOIN u ON u.id = cur."orgUnitId"
     WHERE m."accountId" = ${ctx.accountId}::uuid
       AND m."ledgerType" = ${ledger}::"LedgerType"
-      AND cur."orgUnitId" = ANY(${unitIds}::uuid[])
+
       ${statusFilter}
       ${searchFilter}
     ORDER BY ${orderBy}

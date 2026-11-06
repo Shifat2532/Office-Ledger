@@ -87,7 +87,7 @@ function notesHtml(notes: { year: number; month: number; notes: NotesByKind }[],
 }
 
 /** Columns per printed table; wider reports are split into consecutive tables. */
-const COLS_PER_TABLE = 14;
+export const COLS_PER_TABLE = 14;
 
 export function renderReportHtml(
   m: Matrix,
@@ -177,7 +177,7 @@ h1 { text-align: center; font-size: 17pt; margin: 0 0 6px; font-weight: 700; }
 table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-break-inside: auto; }
 .grid th, .grid td { border: 0.6pt solid #333; padding: 2px 4px; vertical-align: middle; }
 .grid thead { display: table-header-group; }
-.grid tr { page-break-inside: avoid; break-inside: avoid; }
+/* rows are single-line; no per-row break rules (costly on thousands of rows) */
 .grid th { font-weight: 600; font-size: 8.5pt; text-align: center; }
 .grid th.prog { min-width: 36px; max-width: 70px; }
 .grid th.month { background: #f1f5f9; }

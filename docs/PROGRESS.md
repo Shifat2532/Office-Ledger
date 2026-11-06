@@ -179,3 +179,26 @@ Local HEAD and `origin/claude/office-ledger-app-xl50i3` are both `e324993`, with
   - Constraint, trigger and index inventory is checked, so an incomplete migration cannot slip through.
   - 10 kinds of bad direct DB writes are rejected, including rewriting or deleting attendance history, a second root, moving a unit, and a wrong unit snapshot.
 - Regression: 140/140 Vitest. No application code changed in this step.
+
+### Step 4: Performance ✅ (full report: [`PERFORMANCE.md`](PERFORMANCE.md))
+- **Dataset:** a separate `office_ledger_perf` DB with 5,000 workforce, 12 months, 106 sessions, 353,502 attendance records and the same number of history events. The production and dev databases were not used.
+- **Measurement:** cold and warm runs, the median of 7 runs, CPU, peak RSS and file size, plus EXPLAIN ANALYZE.
+- **Optimisations:**
+  - Fixed the generic-plan slowdown in the member list and the report attendance query with `unnest … WITH ORDINALITY`.
+  - Report attendance is loaded in packed form.
+  - Excel uses shared styles and conditional formatting.
+  - Removed the PDF row-break rule.
+- **Results:**
+  - 12-month JSON: 4.0 s → 0.64 s.
+  - 12-month Excel: 10.7 s → 2.8 s.
+  - Monthly PDF: 9.4 s → 6.3 s.
+  - Member list no longer jumps to 315 ms from the 6th call.
+- **12-month whole-shakha PDF:**
+  - Before, it caused an OOM and an HTTP 500.
+  - Now a page estimate runs first. Above `PDF_MAX_PAGES` (default 200) the server returns a controlled 409 and the UI disables the PDF button with a message. Excel still works. `PDF_CONCURRENCY` defaults to 1.
+- **No new index, migration, data change or business logic change.**
+- **Regression:**
+  - typecheck, lint, 142/142 Vitest.
+  - All 5 E2E suites pass: ledger 26, programmes 22, attendance 27, reports 31, security 23 checks.
+  - The guard was checked in the browser with `PDF_MAX_PAGES=1`.
+- **Waiting for approval:** full 12-month PDF via batched rendering (new dependency, architectural change).

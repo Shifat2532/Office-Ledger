@@ -110,10 +110,30 @@ export async function buildMatrix(
     // active on at least one day inside a selected month
     periods.some((p) => m.joiningDate <= p.to && (!m.leftDate || m.leftDate >= p.from) && m.assignments.some((a) => a.from <= p.to && (!a.to || a.to >= p.from))),
   );
-  const att = sessions.length
-    ? await db.attendance.findMany({ where: { sessionId: { in: sessions.map((s) => s.id) } }, select: { sessionId: true, memberId: true, status: true } })
-    : [];
-  const statusOf = new Map(att.map((a) => [`${a.sessionId}:${a.memberId}`, a.status]));
+  // Attendance as one compact row per member: "<sessionIndex><statusCode>,…".
+  // (Much cheaper than materialising one object per attendance row — a 12-month
+  // report has ~400k of them.)
+  const sessionIds = sessions.map((s) => s.id);
+  const sessionDates = sessions.map((s) => toISODate(s.heldOn));
+  const statusByMember = new Map<string, (AttendanceStatus | undefined)[]>();
+  if (sessions.length) {
+    // The session list is joined via unnest() so the uuid[] cast happens once per
+    // execution. (With array_position($1::uuid[], …) PostgreSQL's generic plan —
+    // used after 5 executions of a prepared statement — re-casts the text
+    // parameter for every row: 4–6 s instead of ~0.15 s on 350k rows.)
+    const packed = await db.$queryRaw<{ memberId: string; cells: string }[]>`
+      WITH s(id, idx) AS (SELECT * FROM unnest(${sessionIds}::uuid[]) WITH ORDINALITY)
+      SELECT a."memberId"::text AS "memberId",
+             string_agg((s.idx - 1)::text || substr(a.status::text, 1, 2), ',') AS cells
+      FROM "attendance" a JOIN s ON s.id = a."sessionId"
+      GROUP BY a."memberId"`;
+    const CODE: Record<string, AttendanceStatus> = { PR: "PRESENT", LA: "LATE", LE: "LEAVE", AB: "ABSENT" };
+    for (const r of packed) {
+      const arr: (AttendanceStatus | undefined)[] = new Array(sessions.length);
+      for (const c of r.cells.split(",")) arr[Number(c.slice(0, -2))] = CODE[c.slice(-2)];
+      statusByMember.set(r.memberId, arr);
+    }
+  }
 
   type Row = Omit<MatrixRow, "totals"> & { nameKey: string; lastSeen: string };
   const rows = new Map<string, Row>();
@@ -133,11 +153,12 @@ export async function buildMatrix(
       row.lastSeen = lastDay;
     }
     row.memberIds.push(m.id);
-    sessions.forEach((s, i) => {
-      const d = toISODate(s.heldOn);
-      if (!unitOn(m, d, allowedBySession[i]!)) return;
-      row.cells[i] = d > today ? "F" : (statusOf.get(`${s.id}:${m.id}`) ?? "U");
-    });
+    const own = statusByMember.get(m.id);
+    for (let i = 0; i < sessionDates.length; i++) {
+      const d = sessionDates[i]!;
+      if (!unitOn(m, d, allowedBySession[i]!)) continue;
+      row.cells[i] = d > today ? "F" : (own?.[i] ?? "U");
+    }
     rows.set(m.personId, row);
   }
   const order = new Map(tree.ordered.map((u, i) => [u.id, i]));

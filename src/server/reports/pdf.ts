@@ -11,7 +11,8 @@ import { AppError } from "../errors";
 
 let browser: Promise<Browser> | null = null;
 let active = 0;
-const MAX_CONCURRENT = 2;
+/** Concurrent PDF jobs (each can use GBs of RAM for large reports). Default 1. */
+const MAX_CONCURRENT = Math.max(1, Number(process.env.PDF_CONCURRENCY) || 1);
 const waiters: (() => void)[] = [];
 
 async function getBrowser(): Promise<Browser> {

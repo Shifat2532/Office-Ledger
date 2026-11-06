@@ -65,20 +65,35 @@ export async function renderReportXlsx(
   });
   ws.getRow(filterRow).height = 34;
 
+  // One shared style object per cell kind (instead of new objects per cell), and
+  // status colours via conditional formatting on the session block (instead of a
+  // fill on each of up to ~500k cells). Same look, a fraction of the work.
+  const textStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border };
+  const centerStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border, alignment: { horizontal: "center" } };
+  const firstDataRow = ws.rowCount + 1;
   let serial = 0;
   for (const g of groupRows(m, opts.groupLevel)) {
     for (const r of g.rows) {
       serial++;
       const cells = r.cells.map((c) => TEXT[c === null ? "NA" : c]);
       const row = ws.addRow([serial, r.code, g.label, r.name, ...cells, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, r.totals.unmarked, r.totals.total]);
-      row.font = { name: FONT, size: 10 };
-      row.eachCell({ includeEmpty: true }, (c, col) => {
-        c.border = border;
-        if (col > fixed.length) c.alignment = { horizontal: "center" };
-        const f = FILL[String(c.value)];
-        if (col > fixed.length && col <= fixed.length + m.sessions.length && f) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: f } };
-      });
+      for (let col = 1; col <= nCols; col++) row.getCell(col).style = col > fixed.length ? centerStyle : textStyle;
     }
+  }
+  const lastDataRow = ws.rowCount;
+  if (m.sessions.length && lastDataRow >= firstDataRow) {
+    const from = ws.getColumn(fixed.length + 1).letter;
+    const to = ws.getColumn(fixed.length + m.sessions.length).letter;
+    ws.addConditionalFormatting({
+      ref: `${from}${firstDataRow}:${to}${lastDataRow}`,
+      rules: Object.entries(FILL).map(([text, argb], i) => ({
+        type: "cellIs" as const,
+        operator: "equal" as const,
+        priority: i + 1,
+        formulae: [`"${text}"`],
+        style: { fill: { type: "pattern" as const, pattern: "solid" as const, bgColor: { argb } } },
+      })),
+    });
   }
   ws.autoFilter = { from: { row: filterRow, column: 1 }, to: { row: Math.max(filterRow, ws.rowCount), column: nCols } };
   ws.views = [{ state: "frozen", xSplit: fixed.length, ySplit: filterRow }];

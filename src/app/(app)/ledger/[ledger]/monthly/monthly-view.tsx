@@ -73,7 +73,7 @@ export function MonthlyView({ ledger }: { ledger: LedgerKey }) {
             {label} · {BN_MONTHS[month - 1]} {toBnDigits(year)} — সব হিসাব ডাটাবেসের বর্তমান তথ্য থেকে
           </p>
         </div>
-        <ReportActions ledger={ledger} kind="monthly" query={query} disabled={!data} />
+        <ReportActions ledger={ledger} kind="monthly" query={query} disabled={!data} pdf={data?.pdf} />
       </div>
       <Card className="space-y-2 p-3">
         <PeriodSelector

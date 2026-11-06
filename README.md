@@ -5,6 +5,7 @@
 
 Architecture, database design এবং security model: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)।
 Phase-ভিত্তিক অগ্রগতি: [`docs/PROGRESS.md`](docs/PROGRESS.md)।
+Performance measurements ও VPS সুপারিশ: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)।
 
 ## Requirements
 
@@ -69,6 +70,8 @@ BASE_URL=http://localhost:3000 npm run e2e   # runs every e2e/*.e2e.cjs suite
 | `APP_ORIGIN` | Public origin, e.g. `https://ledger.example.org` (CSRF origin check) |
 | `ALLOW_SIGNUP` | `true` enables public sign-up. **Default: disabled.** Enable only to create the first account. |
 | `CHROMIUM_PATH` | Optional Chromium binary for PDF reports (the Docker image ships one) |
+| `PDF_MAX_PAGES` | Largest PDF (estimated pages) the server will render; bigger reports are refused for PDF and should be filtered or exported to Excel. Default 200 |
+| `PDF_CONCURRENCY` | Number of PDF jobs rendered at the same time. Default 1 |
 
 ## Deployment (VPS with Docker Compose)
 

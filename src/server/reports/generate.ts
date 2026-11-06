@@ -8,6 +8,8 @@ import { buildMatrix, loadNotes, parseReportQuery } from "../services/reports";
 import { renderReportHtml, type GroupLevel } from "./html";
 import { renderReportXlsx } from "./xlsx";
 import { htmlToPdf } from "./pdf";
+import { pdfLimitInfo } from "./limits";
+import { toBnDigits } from "@/lib/bn";
 import { LEDGER_SLUG } from "@/lib/org-levels";
 
 export type ReportKind = "monthly" | "multi";
@@ -26,7 +28,16 @@ export async function generateReport(ctx: LedgerCtx, ledger: LedgerType, kind: R
   const groupLevel = g.data as GroupLevel;
   const matrix = await buildMatrix(ctx, ledger, opts);
   const notes = await loadNotes(ctx, ledger, opts.periods);
-  if (format === "json") return { type: "json" as const, body: { ...matrix, notes } };
+  const pdf = pdfLimitInfo(matrix);
+  if (format === "json") return { type: "json" as const, body: { ...matrix, notes, pdf } };
+  const tooBig = `রিপোর্টটি PDF-এর জন্য অনেক বড় (আনুমানিক ${toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ ${toBnDigits(pdf.maxPages)})। ইউনিট বা প্রোগ্রাম ফিল্টার দিয়ে ছোট করুন, কম মাস নির্বাচন করুন, অথবা Excel ডাউনলোড করুন।`;
+  if (!pdf.allowed && (format === "pdf" || format === "html")) {
+    if (format === "pdf") throw new AppError("CONFLICT", tooBig, { reason: "PDF_TOO_LARGE", ...pdf });
+    return {
+      type: "html" as const,
+      body: `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>PDF অনেক বড়</title></head><body style="font-family:sans-serif;padding:24px;color:#92400e;background:#fffbeb"><p>${tooBig}</p></body></html>`,
+    };
+  }
 
   const generatedAt = new Date();
   const html = renderReportHtml(matrix, notes, { groupLevel, generatedAt, kind });
