@@ -159,11 +159,31 @@ App নিজেই CSP, X-Frame-Options, nosniff, Referrer-Policy আর Permis
 
 ## ৭. কোড নামানো
 
+Repository-টা **private**, তাই VPS-কে একটা **read-only deploy key** দিন। এতে কোনো পাসওয়ার্ড বা token লাগে না, আর এই key দিয়ে শুধু এই একটা repo পড়া যায়।
+
 ```bash
+# deploy user হিসেবে (sudo নয়)
+ssh-keygen -t ed25519 -N "" -C "office-ledger-vps-deploy" -f ~/.ssh/office_ledger_deploy
+cat >> ~/.ssh/config <<'CFG'
+Host github-office-ledger
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/office_ledger_deploy
+  IdentitiesOnly yes
+CFG
+chmod 600 ~/.ssh/config
+cat ~/.ssh/office_ledger_deploy.pub        # এই PUBLIC key-টি GitHub-এ যোগ করুন (নিচে)
+```
+
+GitHub-এ: repo, তারপর **Settings → Deploy keys → Add deploy key**। Title দিন `office-ledger-vps`, Key-তে উপরের `.pub` লাইনটা দিন। **"Allow write access" টিক দেবেন না।**
+
+```bash
+ssh -T github-office-ledger                # "Hi Shifat2532/Office-Ledger! You've successfully authenticated…" আসা উচিত
 sudo mkdir -p /opt/office-ledger && sudo chown deploy:deploy /opt/office-ledger
-git clone https://github.com/Shifat2532/Office-Ledger.git /opt/office-ledger
+git clone github-office-ledger:Shifat2532/Office-Ledger.git /opt/office-ledger
 cd /opt/office-ledger
-git checkout <release-branch-or-tag>     # যে version deploy করবেন
+git log --oneline -1                       # default branch-এর সর্বশেষ commit — এটি release commit-এর সঙ্গে মেলান
+# অন্য কোনো নির্দিষ্ট version চাইলে: git checkout --detach <commit-বা-tag>
 ```
 
 ## ৮. Environment configuration

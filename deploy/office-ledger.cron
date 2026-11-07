@@ -1,4 +1,4 @@
-# Office Ledger — install as /etc/cron.d/office-ledger (root, mode 644). docs/DEPLOYMENT.md §7.
+# Office Ledger — install as /etc/cron.d/office-ledger (root, mode 644). docs/DEPLOYMENT.md §১১.
 # Assumes the code is in /opt/office-ledger and BACKUP_DIR=/var/backups/office-ledger.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

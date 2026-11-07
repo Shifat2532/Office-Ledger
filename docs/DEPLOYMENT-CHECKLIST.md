@@ -16,7 +16,7 @@
 - [ ] `caddy validate … --envfile …` → "Valid configuration" (§৬)
 
 ## C. Configuration
-- [ ] কোড `/opt/office-ledger`-এ, সঠিক release tag বা branch checkout করা (§৭)
+- [ ] Read-only deploy key (write access ছাড়া) দিয়ে কোড `/opt/office-ledger`-এ clone, পরীক্ষিত commit checkout করা (§৭)
 - [ ] `.env.docker` তৈরি, `chmod 600` (§৮)
 - [ ] `POSTGRES_PASSWORD` = `openssl rand -hex 24`-এর নতুন মান, অন্য কোথাও ব্যবহৃত নয়, নিরাপদ জায়গায় (password manager) রাখা (§৮)
 - [ ] `APP_DB_PASSWORD` = আরেকটি আলাদা `openssl rand -hex 24`-এর মান (app-এর সীমিত role `ledger_app`), `POSTGRES_PASSWORD`-এর থেকে আলাদা (§৮)
