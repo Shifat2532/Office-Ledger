@@ -178,3 +178,20 @@ Test notation:
   - All 35,137 later changes, from the benchmarks, are in the current month.
   - No locked-month attendance row was updated after it was inserted.
   - A fingerprint snapshot (`check-integrity --json`) was taken during this step and compared again at its end, after the responsive run and the Docker tests: all 11 locked months are identical (0 changed).
+
+## Browser Print / Save as PDF (added after Phase 6)
+
+- **What it does:** a "প্রিন্ট / PDF হিসেবে সেভ" button on the monthly report, the multi-month report and the report preview. It opens `…/reports/<kind>?…&format=print` in a new tab.
+- **Rendering:** the document is the same `renderReportHtml` output as the preview and the server PDF, plus:
+  - a toolbar that is hidden when printing
+  - print CSS: keeps cell colours, and adds a "Page n of N" footer in browsers with CSS page-margin boxes (Chrome/Edge 131+)
+  - one hashed script that opens the print dialog after the Bangla font has loaded
+- **Who renders:** the user's browser makes the PDF, so no Chromium runs on the server. For that reason the server-PDF page limit (`PDF_MAX_PAGES`) does not apply.
+- **Audit:** each print view is recorded as `report.export` with `format: "print"`.
+- **Server PDF:** unchanged.
+- **Security headers:** the report route's own CSP for `format=html|print` was being overridden by the global CSP in `next.config.ts`. Those two formats now keep the route's strict CSP (`default-src 'none'`, plus only the hashed script for print). Every other path keeps the global headers unchanged.
+
+| Check | Result |
+|---|---|
+| `tests/print-layout.test.ts` | ✅ 3 / 3: print text = preview, escaping, A4 landscape, font, repeated header, toolbar hidden in print, CSP hash, no page limit, audit |
+| `e2e/print.e2e.cjs` (`npm run e2e:print`) | ✅ 30 checks, including a browser-made PDF (A4 landscape, 3 pages, Bangla font embedded, "Page n of N", header repeated, all rows, no toolbar), phone width, 401 without login |

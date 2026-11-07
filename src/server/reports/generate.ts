@@ -9,11 +9,12 @@ import { renderReportHtml, type GroupLevel } from "./html";
 import { renderReportXlsx } from "./xlsx";
 import { htmlToPdf } from "./pdf";
 import { pdfLimitInfo } from "./limits";
+import { toPrintDocument } from "./print";
 import { toBnDigits } from "@/lib/bn";
 import { LEDGER_SLUG } from "@/lib/org-levels";
 
 export type ReportKind = "monthly" | "multi";
-export type ReportFormat = "json" | "html" | "pdf" | "xlsx";
+export type ReportFormat = "json" | "html" | "pdf" | "xlsx" | "print";
 
 const groupSchema = z.enum(["", "THANA", "WARD", "UPOSHAKHA", "ALL"]).optional().default("");
 
@@ -44,10 +45,19 @@ export async function generateReport(ctx: LedgerCtx, ledger: LedgerType, kind: R
   if (format === "html") return { type: "html" as const, body: html };
 
   const ym = opts.periods.map((p) => `${p.year}-${String(p.month).padStart(2, "0")}`);
+  const auditExport = () =>
+    audit(db, ctx, "report.export", "report", null, {
+      after: { ledger, kind, format, months: ym, programmeId: opts.programmeId ?? null, unitId: opts.unitId ?? null, rows: matrix.rows.length },
+    });
+  // Browser print: the same document, paginated by the user's browser. No server
+  // Chromium is involved, so the server-PDF page limit above does not apply.
+  if (format === "print") {
+    await auditExport();
+    return { type: "print" as const, body: toPrintDocument(html) };
+  }
+
   const base = `${LEDGER_SLUG[ledger]}-${kind === "monthly" ? "monthly" : "multi-month"}-report-${ym.length > 1 ? `${ym[0]}_to_${ym[ym.length - 1]}` : ym[0]}`;
   const body = format === "pdf" ? await htmlToPdf(html) : await renderReportXlsx(matrix, notes, { groupLevel, generatedAt });
-  await audit(db, ctx, "report.export", "report", null, {
-    after: { ledger, kind, format, months: ym, programmeId: opts.programmeId ?? null, unitId: opts.unitId ?? null, rows: matrix.rows.length },
-  });
+  await auditExport();
   return { type: format, body, fileName: `${base}.${format}` };
 }

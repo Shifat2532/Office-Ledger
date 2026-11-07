@@ -40,7 +40,20 @@ const nextConfig: NextConfig = {
     "/**": ["./node_modules/generator-function/**", "./node_modules/async-function/**"],
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // Report documents (preview iframe and browser print view) send their own, stricter
+    // CSP and frame policy from the route. A config header would replace it, so for those
+    // responses only the other security headers are added here.
+    const reportDoc = { type: "query" as const, key: "format", value: "(html|print)" };
+    const reportPath = "/api/ledgers/:ledger/reports/:kind";
+    const withoutDocPolicy = securityHeaders.filter((h) => h.key !== "Content-Security-Policy" && h.key !== "X-Frame-Options");
+    return [
+      // Every path that is not a report document: full headers (unchanged).
+      { source: "/:path((?!api/ledgers/[^/]+/reports/).*)", headers: securityHeaders },
+      // Report route, non-document formats (json, pdf, xlsx): full headers (unchanged).
+      { source: reportPath, headers: securityHeaders, missing: [reportDoc] },
+      // Report route, html / print: route sets CSP + frame policy itself.
+      { source: reportPath, headers: withoutDocPolicy, has: [reportDoc] },
+    ];
   },
 };
 

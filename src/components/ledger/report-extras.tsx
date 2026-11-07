@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Eye, FileDown, FileSpreadsheet, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Eye, FileDown, FileSpreadsheet, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { toBnDigits } from "@/lib/bn";
@@ -10,7 +10,7 @@ import { LEDGER_SLUG, type LedgerKey } from "@/lib/org-levels";
 import { Button, Card, Input, Spinner } from "@/components/ui";
 import { ledgerApi } from "./shared";
 
-/** Preview / PDF / Excel buttons for a report query string (without format). */
+/** Preview / PDF / Print / Excel buttons for a report query string (without format). */
 export function ReportActions({
   ledger,
   kind,
@@ -45,13 +45,22 @@ export function ReportActions({
             <FileDown className="size-4" /> PDF
           </span>
         )}
+        <a
+          href={`${base}&format=print`}
+          target="_blank"
+          rel="noopener"
+          className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
+          data-testid="print-report"
+        >
+          <Printer className="size-4" /> প্রিন্ট / PDF হিসেবে সেভ
+        </a>
         <a href={`${base}&format=xlsx`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
           <FileSpreadsheet className="size-4" /> Excel
         </a>
       </div>
       {!pdfOk && pdf && (
         <p className="max-w-md text-xs text-amber-700" data-testid="pdf-too-large">
-          PDF-এর জন্য রিপোর্টটি অনেক বড় (আনুমানিক {toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ {toBnDigits(pdf.maxPages)})। ইউনিট বা প্রোগ্রাম ফিল্টার দিন, কম মাস বাছাই করুন, অথবা Excel নিন।
+          PDF-এর জন্য রিপোর্টটি অনেক বড় (আনুমানিক {toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ {toBnDigits(pdf.maxPages)})। ইউনিট বা প্রোগ্রাম ফিল্টার দিন, কম মাস বাছাই করুন, অথবা “প্রিন্ট / PDF হিসেবে সেভ” বা Excel নিন।
         </p>
       )}
     </div>
