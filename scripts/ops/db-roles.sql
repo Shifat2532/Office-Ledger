@@ -14,12 +14,31 @@
 -- 1. The role: may log in, nothing else (no superuser, no DDL rights, no role/db creation).
 SELECT format('CREATE ROLE %I LOGIN', :'app_role')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role') \gexec
-ALTER ROLE :"app_role" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT
-  PASSWORD :'app_pw';
+-- SUPERUSER / REPLICATION / BYPASSRLS can only be changed by a role that has them. On
+-- a VPS the owner is a superuser and sets all of them explicitly. On a managed service
+-- (e.g. Neon's neondb_owner, not a superuser) a role it creates never has them and can
+-- never be given them, so they are left out there; step 1b verifies the result.
+SELECT format('ALTER ROLE %I WITH LOGIN NOCREATEDB NOCREATEROLE NOINHERIT%s%s%s', :'app_role',
+         CASE WHEN me.rolsuper THEN ' NOSUPERUSER' ELSE '' END,
+         CASE WHEN me.rolsuper OR me.rolreplication THEN ' NOREPLICATION' ELSE '' END,
+         CASE WHEN me.rolsuper OR me.rolbypassrls THEN ' NOBYPASSRLS' ELSE '' END)
+FROM pg_roles me WHERE me.rolname = current_user \gexec
+ALTER ROLE :"app_role" WITH PASSWORD :'app_pw';
 -- Never member of a privileged role (NOINHERIT is defence in depth).
 SELECT format('REVOKE %I FROM %I', r.rolname, :'app_role')
 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
 WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = :'app_role') \gexec
+
+-- 1b. Verify: the role can log in and has no privileged attribute or role membership.
+--     Otherwise stop with an error (psql ON_ERROR_STOP) before any grant is made.
+SELECT format('DO $v$ BEGIN RAISE EXCEPTION %L; END $v$',
+         format('role %s is not least-privilege: super=%s replication=%s bypassrls=%s createrole=%s createdb=%s inherit=%s login=%s memberships=%s',
+           r.rolname, r.rolsuper, r.rolreplication, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolinherit, r.rolcanlogin,
+           (SELECT count(*) FROM pg_auth_members m WHERE m.member = r.oid)))
+FROM pg_roles r
+WHERE r.rolname = :'app_role'
+  AND (r.rolsuper OR r.rolreplication OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolinherit OR NOT r.rolcanlogin
+       OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)) \gexec
 
 -- 2. Connect + use the schema. No CREATE on the schema (no tables, functions, …).
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), :'app_role') \gexec

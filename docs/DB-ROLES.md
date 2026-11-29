@@ -23,6 +23,10 @@
 
 `ledger_app`-এর বৈশিষ্ট্য: `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`। কোনো role-এর সদস্য নয়।
 
+- **Owner superuser হলে (VPS-এর `postgres:16`):** script ওপরের সব বৈশিষ্ট্য স্পষ্টভাবে সেট করে।
+- **Owner superuser না হলে (যেমন Neon-এর `neondb_owner`):** `NOSUPERUSER`, `NOREPLICATION` আর `NOBYPASSRLS` বদলানোর অধিকার PostgreSQL তাকে দেয় না, তাই script এগুলো বাদ দেয়। এমন owner-এর তৈরি role কখনো এই ক্ষমতা পায় না, পরেও দেওয়া যায় না।
+- **দুই ক্ষেত্রেই শেষ যাচাই:** script শেষে পরীক্ষা করে `ledger_app` login করতে পারে কি না, আর তার কোনো বিশেষ ক্ষমতা বা role-এর সদস্যপদ আছে কি না। নিয়ম না মিললে কোনো অনুমতি দেওয়ার আগেই error দিয়ে থেমে যায়।
+
 | বস্তু | অধিকার |
 |---|---|
 | Database | `CONNECT` |
