@@ -75,6 +75,7 @@ BASE_URL=http://localhost:3000 npm run e2e:responsive   # 390/768/1024/1366/1920
 | `CHROMIUM_PATH` | Optional Chromium binary for PDF reports (the Docker image ships one) |
 | `PDF_MAX_PAGES` | Largest PDF (estimated pages) the server will render; bigger reports are refused for PDF and should be filtered or exported to Excel. Default 200 |
 | `PDF_CONCURRENCY` | Number of PDF jobs rendered at the same time. Default 1 |
+| `CLIENT_IP_HEADER` | Optional. Header the hosting platform sets to the real client IP, used for rate limiting and the audit log. Leave unset behind Caddy (VPS). On Render set `true-client-ip`: Render keeps a client-supplied `X-Forwarded-For`, so that header can be spoofed there |
 
 ## Deployment (VPS with Docker Compose)
 

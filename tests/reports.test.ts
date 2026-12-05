@@ -227,7 +227,8 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     if (hasPoppler) {
       const pages = Number(/Pages:\s+(\d+)/.exec(execFileSync("pdfinfo", [file]).toString())![1]);
       expect(pages).toBeGreaterThanOrEqual(1);
-      const text = execFileSync("pdftotext", ["-layout", file, "-"]).toString();
+      // pdftotext -layout can insert a space inside a conjunct (e.g. "নভেম্ব র"), so compare without whitespace.
+      const text = execFileSync("pdftotext", ["-layout", file, "-"]).toString().replace(/\s+/g, "");
       expect(text).toContain(`${["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"][LM - 1]}`);
       execFileSync("pdftoppm", ["-png", "-r", "60", "-f", "1", "-l", "1", file, `${OUT}/report-multi`]);
     }

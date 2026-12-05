@@ -4,7 +4,22 @@ import { resolveSession, SESSION_COOKIE, type AuthContext } from "./auth/session
 import { rateLimit } from "./rate-limit";
 import { ledgerFromSlug } from "@/lib/org-levels";
 
+const HEADER_NAME = /^[a-z0-9-]{1,64}$/;
+
+/**
+ * The caller's IP, used for rate limiting and the audit log.
+ * - CLIENT_IP_HEADER set (e.g. "true-client-ip" on Render, whose proxy keeps any
+ *   client-supplied X-Forwarded-For and only appends to it): that header, which the
+ *   platform edge writes itself. Falls back to the rules below if it is absent.
+ * - Otherwise the first X-Forwarded-For entry (correct behind Caddy, which replaces
+ *   a client-supplied value), then X-Real-IP.
+ */
 export function clientIp(req: NextRequest): string | null {
+  const name = process.env.CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (name && HEADER_NAME.test(name)) {
+    const v = req.headers.get(name)?.split(",")[0]?.trim();
+    if (v) return v;
+  }
   const fwd = req.headers.get("x-forwarded-for");
   return (fwd ? fwd.split(",")[0]!.trim() : req.headers.get("x-real-ip")) || null;
 }
