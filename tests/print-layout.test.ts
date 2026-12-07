@@ -53,7 +53,8 @@ describe("browser print view (Print / Save as PDF)", () => {
       expect(html).toContain("শ্রীকান্ত ক্ষেত্রী");
       // A4 landscape, embedded Bangla font, repeated table header, colours kept.
       expect(html).toContain("@page { size: A4 landscape;");
-      expect(html).toMatch(/@font-face\{font-family:"Noto Sans Bengali";font-weight:400;[^}]*src:url\(data:font\/woff2;base64,/);
+      expect(html).toMatch(/@font-face\{font-family:"Kalpurush";[^}]*src:url\(data:font\/ttf;base64,/);
+      expect(html).toContain('font-family: "Times New Roman", "Liberation Serif", Tinos, "Kalpurush", serif;');
       expect(html).toContain(".grid thead { display: table-header-group; }");
       expect(html).toContain("print-color-adjust: exact");
       expect(html).toContain('content: "Page " counter(page) " of " counter(pages)');

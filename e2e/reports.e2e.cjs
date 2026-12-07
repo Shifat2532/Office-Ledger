@@ -135,7 +135,7 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   assert(/^sathi-monthly-report-\d{4}-\d{2}\.pdf$/.test(dl.suggestedFilename()), `PDF has a meaningful file name (${dl.suggestedFilename()})`);
   if (poppler) {
     const fonts = execFileSync('pdffonts', [pdfPath]).toString();
-    assert(/NotoSansBengali/.test(fonts) && fonts.split('\n').filter((l) => l.includes('NotoSansBengali')).every((l) => / yes /.test(l)), 'Bangla font embedded in PDF');
+    assert(/Kalpurush/.test(fonts) && fonts.split('\n').filter((l) => l.includes('Kalpurush')).every((l) => / yes /.test(l)), 'Bangla font (Kalpurush) embedded in PDF');
     const text = execFileSync('pdftotext', [pdfPath, '-']).toString().replace(/\s+/g, '');
     for (const n of ['আব্দুল্লাহআলমাহমুদ', 'শেখসাব্বিরহোসেন', 'বদরুদ্দিনতাসনিম', 'মোঃআমিমুলইহসান', 'সাপ্তাহিককুরআনক্লাসওপ্রশিক্ষণ']) assert(text.includes(n), `PDF text has correct Unicode for "${n}"`);
     execFileSync('pdftoppm', ['-png', '-r', '90', '-f', '1', '-l', '1', pdfPath, S + 'p5-monthly-pdf']);

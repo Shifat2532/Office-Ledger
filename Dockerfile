@@ -48,6 +48,8 @@ RUN npx -y playwright-core@1.63.0 install --with-deps chromium-headless-shell \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=app:app /app/.next/standalone ./
 COPY --from=builder --chown=app:app /app/.next/static ./.next/static
+# Static files served as-is (the Kalpurush web font and its license).
+COPY --from=builder --chown=app:app /app/public ./public
 # Operator tools: password reset and read-only integrity check, e.g.
 #   docker compose exec -it app node scripts/reset-password.mjs <user>
 #   docker compose exec app node scripts/check-integrity.mjs

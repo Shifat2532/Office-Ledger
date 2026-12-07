@@ -15,7 +15,8 @@ const FILL: Record<string, string> = { P: "FFD1FAE5", "লে": "FFFEF3C7", "ছ
 const TEXT: Record<string, string> = { PRESENT: "P", LATE: "লে", LEAVE: "ছু", ABSENT: "অ", U: "·", F: "", NA: "—" };
 const thin = { style: "thin" as const, color: { argb: "FF94A3B8" } };
 const border = { top: thin, left: thin, bottom: thin, right: thin };
-const FONT = "Nirmala UI";
+// Bangla text in Kalpurush (the user's choice); Excel substitutes a Bangla font if it is not installed.
+const FONT = "Kalpurush";
 
 export async function renderReportXlsx(
   m: Matrix,

@@ -21,7 +21,7 @@ export const PRINT_CSP = `default-src 'none'; style-src 'unsafe-inline'; font-sr
 
 const PRINT_CSS = `<style>
 html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-@page { @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: Arial, sans-serif; font-size: 8px; color: #555; } }
+@page { @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: "Times New Roman", "Liberation Serif", serif; font-size: 8px; color: #555; } }
 .print-toolbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: -6mm -6mm 6mm; padding: 10px 16px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; font-size: 10.5pt; }
 .print-toolbar button { font: inherit; font-weight: 700; padding: 8px 16px; border: 0; border-radius: 8px; background: #0f766e; color: #fff; cursor: pointer; }
 .print-toolbar button:hover { background: #115e59; }

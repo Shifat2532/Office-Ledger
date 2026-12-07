@@ -73,7 +73,7 @@ const norm = (t) => t.replace(/প্রস্তুত: [^\n]*/, 'প্রস�
   const csps = (await resp.headersArray()).filter((h) => h.name.toLowerCase() === 'content-security-policy').map((h) => h.value);
   assert(csps.some((c) => /script-src 'sha256-[A-Za-z0-9+/=]+'/.test(c) && c.includes("default-src 'none'")), `print view CSP allows only the hashed print script (${csps.join(' || ')})`);
   await pp.waitForFunction(() => window.__prints >= 1, null, { timeout: 10000 });
-  assert(await pp.evaluate(() => document.fonts.check('12px "Noto Sans Bengali"', 'ক্ষ')), 'Bangla font loaded before the print dialog');
+  assert(await pp.evaluate(() => document.fonts.check('12px "Kalpurush"', 'ক্ষ')), 'Bangla font loaded before the print dialog');
   assert((await pp.evaluate(() => window.__prints)) === 1, 'print dialog opened automatically once');
   await pp.click('#print-btn');
   assert((await pp.evaluate(() => window.__prints)) === 2, 'toolbar button opens the print dialog again');
@@ -108,7 +108,7 @@ const norm = (t) => t.replace(/প্রস্তুত: [^\n]*/, 'প্রস�
   assert(Math.round(+size[1]) === 842 && Math.round(+size[2]) === 595, `A4 landscape (${size[1]} x ${size[2]} pt)`);
   assert(pages >= 3, `report split into ${pages} pages`);
   const fonts = execFileSync('pdffonts', [S + 'print-browser.pdf']).toString();
-  assert(fonts.split('\n').filter((l) => l.includes('NotoSansBengali')).length > 0 && fonts.split('\n').filter((l) => l.includes('NotoSansBengali')).every((l) => /\byes\b/.test(l)), 'Bangla font embedded');
+  assert(fonts.split('\n').filter((l) => l.includes('Kalpurush')).length > 0 && fonts.split('\n').filter((l) => l.includes('Kalpurush')).every((l) => /\byes\b/.test(l)), 'Bangla font (Kalpurush) embedded');
   const page = (n) => execFileSync('pdftotext', ['-layout', '-f', String(n), '-l', String(n), S + 'print-browser.pdf', '-']).toString();
   assert(page(1).includes(`Page 1 of ${pages}`) && page(pages).includes(`Page ${pages} of ${pages}`), 'page numbers in the footer, same text as the server PDF');
   // pdftotext inserts layout spaces inside some words, so compare without whitespace.

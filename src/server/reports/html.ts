@@ -16,18 +16,16 @@ import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } f
 
 const FONT_DIR = path.join(process.cwd(), "assets", "fonts");
 let fontCss: string | null = null;
+/**
+ * Bangla: Kalpurush, embedded unmodified (SIL OFL 1.1, Reserved Font Name "Kalpurush"),
+ * only for Bengali code points. English: Times New Roman where installed, otherwise the
+ * metric-compatible Liberation Serif / Tinos (Times New Roman itself cannot be shipped).
+ */
 function fonts(): string {
   if (fontCss) return fontCss;
-  const face = (file: string, weight: number, range: string) =>
-    `@font-face{font-family:"Noto Sans Bengali";font-weight:${weight};font-style:normal;src:url(data:font/woff2;base64,${readFileSync(path.join(FONT_DIR, file)).toString("base64")}) format("woff2");unicode-range:${range};}`;
-  const BN = "U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1";
-  const LATIN = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD";
-  fontCss = [
-    face("noto-sans-bengali-bengali-400-normal.woff2", 400, BN),
-    face("noto-sans-bengali-bengali-700-normal.woff2", 700, BN),
-    face("noto-sans-bengali-latin-400-normal.woff2", 400, LATIN),
-    face("noto-sans-bengali-latin-700-normal.woff2", 700, LATIN),
-  ].join("\n");
+  const BN = "U+0951-0952,U+0964-0965,U+0980-09FE,U+200C-200D,U+25CC";
+  const data = readFileSync(path.join(FONT_DIR, "Kalpurush.ttf")).toString("base64");
+  fontCss = `@font-face{font-family:"Kalpurush";font-weight:400 700;font-style:normal;src:url(data:font/ttf;base64,${data}) format("truetype");size-adjust:110%;unicode-range:${BN};}`;
   return fontCss;
 }
 
@@ -163,7 +161,7 @@ export function renderReportHtml(
 ${fonts()}
 @page { size: A4 landscape; margin: 10mm 9mm 12mm; }
 * { box-sizing: border-box; }
-html, body { margin: 0; font-family: "Noto Sans Bengali", sans-serif; color: #111; font-size: 9.5pt; line-height: 1.35; }
+html, body { margin: 0; font-family: "Times New Roman", "Liberation Serif", Tinos, "Kalpurush", serif; color: #111; font-size: 9.5pt; line-height: 1.35; }
 body { padding: 6mm; background: #fff; }
 @media print { body { padding: 0; } }
 h1 { text-align: center; font-size: 17pt; margin: 0 0 6px; font-weight: 700; }

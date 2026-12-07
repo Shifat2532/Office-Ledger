@@ -84,7 +84,7 @@ export async function htmlToPdf(html: string): Promise<Buffer> {
         displayHeaderFooter: true,
         headerTemplate: "<span></span>",
         footerTemplate:
-          '<div style="width:100%;text-align:center;font-size:8px;color:#555;font-family:Arial,sans-serif">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+          `<div style="width:100%;text-align:center;font-size:8px;color:#555;font-family:'Times New Roman','Liberation Serif',serif">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>`,
         margin: { top: "10mm", bottom: "12mm", left: "9mm", right: "9mm" },
       });
       return Buffer.from(pdf);

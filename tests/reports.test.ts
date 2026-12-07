@@ -202,8 +202,9 @@ describe("rendering: HTML preview, PDF and Excel", () => {
       const info = execFileSync("pdfinfo", [file]).toString();
       expect(info).toMatch(/Page size:\s+841\.\d+ x 59[45]\.\d+ pts \(A4\)/); // A4 landscape
       const fonts = execFileSync("pdffonts", [file]).toString();
-      expect(fonts).toMatch(/NotoSansBengali/);
-      expect(fonts.split("\n").filter((l) => l.includes("NotoSansBengali")).every((l) => /\byes\b/.test(l))).toBe(true); // embedded
+      expect(fonts).toMatch(/Kalpurush/); // Bangla
+      expect(fonts.split("\n").filter((l) => l.includes("Kalpurush")).every((l) => /\byes\b/.test(l))).toBe(true); // embedded
+      expect(fonts).toMatch(/TimesNewRoman|LiberationSerif|Tinos/); // English: Times New Roman or its metric twin
       // pdftotext inserts spaces between Indic glyph clusters, so compare without whitespace.
       const text = execFileSync("pdftotext", [file, "-"]).toString().replace(/\s+/g, "");
       for (const s of ["সাথী কার্য বিবরণী", "শাখার নামঃ রেডিয়্যান্ট একাডেমি", "প্রোগ্রামের তারিখঃ", "আব্দুল্লাহ আল মাহমুদ", "মুশফিকুর রহমান", "শেখ সাব্বির হোসেন", "সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ", "পরামর্শসমূহঃ"]) {
