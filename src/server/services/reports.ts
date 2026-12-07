@@ -37,7 +37,8 @@ export type MatrixSession = {
   future: boolean;
 };
 
-export type MatrixRow = { personId: string; memberIds: string[]; code: string; name: string; unitId: string; cells: Cell[]; totals: Counts };
+/** comments: the মন্তব্য written with this person's marks, by session index (in session order). */
+export type MatrixRow = { personId: string; memberIds: string[]; code: string; name: string; unitId: string; cells: Cell[]; totals: Counts; comments: { i: number; note: string }[] };
 
 export type Matrix = {
   accountName: string;
@@ -134,6 +135,20 @@ export async function buildMatrix(
       statusByMember.set(r.memberId, arr);
     }
   }
+  // মন্তব্য (comments) are few; fetched separately so the status query above stays compact.
+  const notesByMember = new Map<string, Map<number, string>>();
+  if (sessions.length) {
+    const noted = await db.$queryRaw<{ memberId: string; idx: number; note: string }[]>`
+      WITH s(id, idx) AS (SELECT * FROM unnest(${sessionIds}::uuid[]) WITH ORDINALITY)
+      SELECT a."memberId"::text AS "memberId", (s.idx - 1)::int AS idx, a.note
+      FROM "attendance" a JOIN s ON s.id = a."sessionId"
+      WHERE a.note IS NOT NULL`;
+    for (const n of noted) {
+      const mm = notesByMember.get(n.memberId) ?? new Map<number, string>();
+      mm.set(n.idx, n.note);
+      notesByMember.set(n.memberId, mm);
+    }
+  }
 
   type Row = Omit<MatrixRow, "totals"> & { nameKey: string; sortOrder: number; lastSeen: string };
   const rows = new Map<string, Row>();
@@ -147,7 +162,7 @@ export async function buildMatrix(
       m.assignments.filter((a) => scopeSet.has(a.unitId) && a.from <= lastDay).sort((a, b) => b.from.localeCompare(a.from))[0]?.unitId;
     if (!unit) continue;
     const existing = rows.get(m.personId);
-    const row: Row = existing ?? { personId: m.personId, memberIds: [], code: m.code, name: m.name, nameKey: m.nameKey, sortOrder: m.sortOrder, unitId: unit, cells: sessions.map(() => null), lastSeen: "" };
+    const row: Row = existing ?? { personId: m.personId, memberIds: [], code: m.code, name: m.name, nameKey: m.nameKey, sortOrder: m.sortOrder, unitId: unit, cells: sessions.map(() => null), comments: [], lastSeen: "" };
     if (lastDay >= row.lastSeen) {
       // Unit and position follow the person's latest membership in the range.
       row.unitId = unit;
@@ -156,10 +171,13 @@ export async function buildMatrix(
     }
     row.memberIds.push(m.id);
     const own = statusByMember.get(m.id);
+    const ownNotes = notesByMember.get(m.id);
     for (let i = 0; i < sessionDates.length; i++) {
       const d = sessionDates[i]!;
       if (!unitOn(m, d, allowedBySession[i]!)) continue;
       row.cells[i] = d > today ? "F" : (own?.[i] ?? "U");
+      const note = ownNotes?.get(i);
+      if (note) row.comments.push({ i, note });
     }
     rows.set(m.personId, row);
   }
@@ -206,6 +224,7 @@ export async function buildMatrix(
       unitId: r.unitId,
       cells: r.cells,
       totals: countStatuses(r.cells.filter(applicable).map(asStatus)),
+      comments: r.comments.sort((a, b) => a.i - b.i),
     })),
     sessionTotals,
     summary: { workforce: list.length, sessions: sessions.length, notApplicable, ...overall },

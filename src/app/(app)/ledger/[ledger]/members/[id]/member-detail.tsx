@@ -103,11 +103,12 @@ export function MemberDetail({ ledger, id, scopeLevel }: { ledger: LedgerKey; id
           </div>
         </div>
         <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          <Info label="সাংগঠনিক ইউনিট" value={m.unitPath} />
-          <Info label="মোবাইল" value={h.person.mobile} />
+          <Info label="ইউনিট" value={m.unitPath} />
           <Info label="যোগদানের তারিখ" value={formatBnDate(m.joiningDate)} />
-          <Info label="Department" value={h.person.department} />
-          <Info label="Series" value={h.person.series} />
+          {/* Older records may still carry these; new entries only have name + unit. */}
+          {h.person.mobile && <Info label="মোবাইল" value={h.person.mobile} />}
+          {h.person.department && <Info label="Department" value={h.person.department} />}
+          {h.person.series && <Info label="Series" value={h.person.series} />}
           {m.leftDate && <Info label="শেষ দিন" value={`${formatBnDate(m.leftDate)}${m.statusReason ? ` (${m.statusReason})` : ""}`} />}
         </dl>
       </Card>

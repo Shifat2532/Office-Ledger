@@ -177,13 +177,17 @@ async function runViewport(browser, vp, seed) {
       need(await p.locator('aside.lg\\:flex').isVisible(), 'sidebar not visible');
       await Promise.all([p.waitForURL('**/ledger/sathi**'), p.click('aside.lg\\:flex >> text=সাথী লেজার')]);
     }
-    // Ledger sub-menu: on narrow screens it is a horizontal strip; the last item must be reachable.
+    // Ledger ⋮ menu (top right): opens fully inside the screen; every item reachable.
+    await p.click('[data-testid=ledger-menu]');
     const nav = p.locator('nav[aria-label="সাথী লেজার মেনু"]');
     await nav.waitFor();
+    const box = await nav.boundingBox();
+    need(box.x >= 0 && box.x + box.width <= vp.width + 1, `ledger menu off-screen (${Math.round(box.x)}..${Math.round(box.x + box.width)})`);
+    cur.info.ledgerMenuItems = await nav.locator('a').count();
     const last = nav.locator('a', { hasText: 'একাধিক মাসের রিপোর্ট' });
+    need(await inViewport(last), 'ledger menu item not visible');
     await Promise.all([p.waitForURL('**/multi-month**'), last.click()]);
-    need(await last.isVisible(), 'last ledger menu item not visible after scroll');
-    cur.info.ledgerMenuScrolls = await nav.evaluate((n) => n.scrollWidth > n.clientWidth);
+    need((await nav.count()) === 0, 'ledger menu did not close after navigation');
   });
 
   // ---- member list: search, filter, card/table, add dialog

@@ -274,3 +274,34 @@ Test notation:
 | `tests/take-attendance.test.ts` | ✅ 4 / 4. Covers the roster by unit with nothing created, first save creates the session, notes, the same programme + date reusing the session, stale-edit conflicts, future / locked / wrong-ledger refusals, and the DB refusing notes over 200 characters |
 | `e2e/take.e2e.cjs` | ✅ 23 / 23. Covers the ledger link, defaults, grouping, উপস্থিত + লেট + মন্তব্য, ছুটি + মন্তব্য, the unsaved-change prompt, save, reopen and correction, report counts, previous month read-only, and at 390 px: no sideways scroll, 40 px buttons, Save visible |
 | Full regression | ✅ lint and `tsc` clean. Vitest 170 + 6 skipped, and 176/176 as `ledger_app`. E2E: foundation 32, ledger 30 (the ledger link now opens the attendance page), programmes 22, attendance 27, reports 33, print 30, order 24, responsive 105/105, security 23, take 23 |
+
+## ⋮ menu, earlier attendance, comments in reports (step ঙ of the redesign)
+
+No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a744b06`.
+
+- **Ledger menu:** the left list and the horizontal strip are replaced by a top bar. It shows the ledger name, which links back to taking attendance, and a **⋮** button on the right. The ⋮ menu has these items:
+  - উপস্থিতি নিন
+  - আগের উপস্থিতি
+  - তালিকা (যোগ / সম্পাদনা)
+  - প্রোগ্রাম তালিকা
+  - মাসিক রিপোর্ট
+  - একাধিক মাসের রিপোর্ট
+  - Excel Import
+
+  "স্তরভিত্তিক তালিকা" is no longer in the menu, but its page still opens by address. "তালিকার ক্রম" stays on the list page.
+- **আগের উপস্থিতি** is the former session list, renamed:
+  - "খুলুন / সংশোধন" opens a whole-ledger session on the attendance page, with programme and date filled in. Past months are view-only there.
+  - Older per-unit sessions still open their own sheet.
+- **মন্তব্য in reports:** every report has a মন্তব্য column at the end with the person's comments for the period, for example "০৫/১২: অসুস্থ". The programme name is added when the report has more than one programme. The column appears in:
+  - the in-app monthly and multi-month view
+  - the preview, the server PDF and browser print, which all share the same HTML
+  - Excel, as the last column with wrapped text
+
+  All of it is escaped. The report engine reads comments with one extra small query and still never writes.
+- **Labels:** "শাখা" and the other level labels are removed from the dashboard and the side menu.
+  - The dashboard shows units per ledger, and its ledger cards open the attendance page.
+  - The member list no longer shows Department / Series; the detail page shows them only for older records that have them.
+
+| Check | Result |
+|---|---|
+| `tests/take-attendance.test.ts` | ✅ 5 / 5. New: comments in report JSON, HTML (escaped) and Excel |

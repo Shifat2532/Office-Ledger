@@ -50,12 +50,14 @@ const lastDay = (ym: string) => {
  * মন্তব্য; nothing is stored until "সংরক্ষণ করুন". Opening the page always starts a
  * new selection; a programme + date that was already taken opens for correction.
  */
-export function TakeAttendance({ ledger }: { ledger: LedgerKey }) {
+export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial?: { programmeId: string; date: string } }) {
   const label = LEDGER_LABEL[ledger];
   const today = todayISO();
-  const [month, setMonth] = useState(monthOf(today));
-  const [date, setDate] = useState(today);
-  const [programmeId, setProgrammeId] = useState("");
+  // "আগের উপস্থিতি" opens a saved programme + date here; otherwise a fresh selection.
+  const start = initial && initial.date <= today ? initial : null;
+  const [month, setMonth] = useState(monthOf(start?.date ?? today));
+  const [date, setDate] = useState(start?.date ?? today);
+  const [programmeId, setProgrammeId] = useState(start?.programmeId ?? "");
   const [programmes, setProgrammes] = useState<Programme[] | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [loading, setLoading] = useState(false);
@@ -70,8 +72,14 @@ export function TakeAttendance({ ledger }: { ledger: LedgerKey }) {
       const d = new Date(y!, m! - 1 - i, 1);
       out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
     }
+    if (!out.includes(month)) out.push(month);
     return out;
-  }, [today]);
+  }, [today, month]);
+  // A saved session of a programme that is no longer active still opens (read or correct).
+  const options = useMemo(() => {
+    const list = programmes ?? [];
+    return sheet && !list.some((p) => p.id === sheet.programme.id) ? [...list, sheet.programme] : list;
+  }, [programmes, sheet]);
 
   useEffect(() => {
     api<{ programmes: Programme[] }>(`${ledgerApi(ledger)}/programmes?status=ACTIVE`)
@@ -215,7 +223,7 @@ export function TakeAttendance({ ledger }: { ledger: LedgerKey }) {
         <Field label="প্রোগ্রাম" htmlFor="ta-programme">
           <Select id="ta-programme" value={programmeId} onChange={(e) => confirmLeave() && setProgrammeId(e.target.value)}>
             <option value="">— প্রোগ্রাম নির্বাচন করুন —</option>
-            {(programmes ?? []).map((p) => (
+            {options.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>

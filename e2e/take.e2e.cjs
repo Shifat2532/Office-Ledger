@@ -92,6 +92,28 @@ const [Y, M] = today.split('-').map(Number);
   const rep = await (await p.request.get(base + `/api/ledgers/sathi/reports/monthly?year=${Y}&month=${M}`)).json();
   assert(rep.summary.present === 2 && rep.summary.late === 1 && rep.summary.leave === 2 && rep.summary.absent === 1, `report counts (P ${rep.summary.present}, লেট ${rep.summary.late}, ছুটি ${rep.summary.leave}, অ ${rep.summary.absent})`);
 
+  // ---- ⋮ menu → আগের উপস্থিতি → open the saved session again
+  await p.click('[data-testid=ledger-menu]');
+  const menu = p.locator('nav[aria-label="সাথী লেজার মেনু"]');
+  const items = await menu.locator('a').allTextContents();
+  assert(['উপস্থিতি নিন', 'আগের উপস্থিতি', 'প্রোগ্রাম তালিকা', 'মাসিক রিপোর্ট'].every((t) => items.some((x) => x.includes(t))), `⋮ menu items (${items.join(' | ')})`);
+  await Promise.all([p.waitForURL('**/sessions**'), menu.locator('a', { hasText: 'আগের উপস্থিতি' }).click()]);
+  await p.waitForSelector('[data-testid=open-session]');
+  await p.click('[data-testid=open-session]');
+  await p.waitForSelector('text=আগেই নেওয়া হয়েছে');
+  assert(await p.inputValue('#ta-date') === today && await row(0).locator('[data-testid=mark-note]').inputValue() === '১০ মিনিট দেরি', 'আগের উপস্থিতি opens the saved attendance (programme + date filled in)');
+  await p.screenshot({ path: S + 'take-reopen.png', fullPage: true });
+
+  // ---- comments in the monthly report
+  await p.click('[data-testid=ledger-menu]');
+  await Promise.all([p.waitForURL('**/monthly**'), p.locator('nav[aria-label="সাথী লেজার মেনু"] a', { hasText: 'মাসিক রিপোর্ট' }).click()]);
+  await p.waitForSelector('[data-testid=row-comment]');
+  const cm = await p.locator('[data-testid=row-comment]').allTextContents();
+  assert(cm.some((t) => t.includes('১০ মিনিট দেরি')) && cm.some((t) => t.includes('অসুস্থ')), 'monthly report shows the মন্তব্য column');
+  await p.screenshot({ path: S + 'take-monthly-comments.png', fullPage: true });
+  await p.goto(base + '/ledger/sathi');
+  await p.waitForSelector('#ta-month');
+
   // ---- previous month: read-only
   await p.selectOption('#ta-month', { index: 1 });
   await p.waitForSelector('text=পুরোনো মাসের উপস্থিতি শুধু দেখা যায়');

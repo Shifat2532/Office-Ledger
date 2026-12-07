@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useMemo } from "react";
 import { cn } from "@/lib/cn";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
+import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEVEL_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Card, Select } from "@/components/ui";
 import { ledgerPath } from "./shared";
@@ -16,7 +17,7 @@ export type MatrixData = {
   locked: boolean;
   units: UnitInfo[];
   sessions: { id: string; programmeName: string; heldOn: string; year: number; month: number; title: string | null; unitName: string; future: boolean }[];
-  rows: { personId: string; memberIds: string[]; code: string; name: string; unitId: string; cells: MatrixCell[]; totals: Counts }[];
+  rows: { personId: string; memberIds: string[]; code: string; name: string; unitId: string; cells: MatrixCell[]; totals: Counts; comments: { i: number; note: string }[] }[];
   sessionTotals: Counts[];
   summary: Counts & { workforce: number; sessions: number; notApplicable: number };
   pdf?: { allowed: boolean; estimatedPages: number; maxPages: number };
@@ -114,7 +115,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                   {m.label}
                 </th>
               ))}
-              {["উপস্থিত", "লেট", "ছুটি", "অনুপ.", "বাকি"].map((h) => (
+              {["উপস্থিত", "লেট", "ছুটি", "অনুপ.", "বাকি", "মন্তব্য"].map((h) => (
                 <th key={h} rowSpan={rs} className="border border-slate-200 bg-slate-50 px-2 py-2">
                   {h}
                 </th>
@@ -133,7 +134,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
               </th>
             ))}
             {!multi &&
-              ["উপস্থিত", "লেট", "ছুটি", "অনুপ.", "বাকি"].map((h) => (
+              ["উপস্থিত", "লেট", "ছুটি", "অনুপ.", "বাকি", "মন্তব্য"].map((h) => (
                 <th key={h} className="border border-slate-200 px-2 py-2">
                   {h}
                 </th>
@@ -148,7 +149,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 {toBnDigits(`${s.heldOn.slice(8)}/${s.heldOn.slice(5, 7)}`)}
               </td>
             ))}
-            <td colSpan={5} className="border border-slate-200" />
+            <td colSpan={6} className="border border-slate-200" />
           </tr>
           <tr className="text-xs font-semibold">
             <td colSpan={lead} className="border border-slate-200 px-2 py-1 text-right text-slate-600">
@@ -159,7 +160,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 {data.sessions[i]!.future ? "—" : `${toBnDigits(t.present)}/${toBnDigits(t.total)}`}
               </td>
             ))}
-            <td colSpan={5} className="border border-slate-200" />
+            <td colSpan={6} className="border border-slate-200" />
           </tr>
         </thead>
         <tbody>
@@ -191,6 +192,9 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.leave)}</td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.absent)}</td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.unmarked)}</td>
+                    <td className="max-w-64 min-w-32 border border-slate-200 px-2 py-1 text-xs whitespace-normal text-slate-700" data-testid="row-comment">
+                      {commentText(data.sessions, r.comments)}
+                    </td>
                   </tr>
                 );
               })}

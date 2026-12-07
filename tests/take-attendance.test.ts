@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import ExcelJS from "exceljs";
 import { db } from "@/server/db";
 import type { AppError } from "@/server/errors";
 import { addUnits } from "@/server/services/org";
@@ -7,6 +8,7 @@ import { createProgramme } from "@/server/services/programmes";
 import { getTakeSheet, takeAttendance } from "@/server/services/take-attendance";
 import { generateReport } from "@/server/reports/generate";
 import { addDaysISO, monthStartISO, todayISO } from "@/lib/dates";
+import { commentText } from "@/lib/report-comments";
 import { makeAccount } from "./helpers";
 
 const TODAY = todayISO();
@@ -105,5 +107,42 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     const r = await takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, changes: [{ memberId: ids.j, status: "PRESENT", expectedVersion: null }] });
     await expect(db.attendance.updateMany({ where: { sessionId: r.sessionId }, data: { note: "ক".repeat(201) } })).rejects.toThrow();
     void a;
+  });
+
+  it("comments appear in the report (screen, preview / PDF / print HTML, Excel), escaped", async () => {
+    const { a, ids, p } = await setup();
+    const evil = "<b>অসুস্থ</b>";
+    await takeAttendance(a.ctx, "SATHI", {
+      programmeId: p.id,
+      heldOn: TODAY,
+      changes: [
+        { memberId: ids.j, status: "LEAVE", note: evil, expectedVersion: null },
+        { memberId: ids.r, status: "PRESENT", expectedVersion: null },
+      ],
+    });
+    const q = { year: TODAY.slice(0, 4), month: String(Number(TODAY.slice(5, 7))) };
+    const json = (await generateReport(a.ctx, "SATHI", "monthly", "json", q)).body as {
+      sessions: { programmeName: string; heldOn: string }[];
+      rows: { name: string; comments: { i: number; note: string }[] }[];
+    };
+    const byName = new Map(json.rows.map((r) => [r.name, r]));
+    expect(byName.get("জামাল")!.comments).toEqual([{ i: 0, note: evil }]);
+    expect(byName.get("রহিম")!.comments).toEqual([]);
+    const text = commentText(json.sessions, byName.get("জামাল")!.comments);
+    expect(text).toMatch(/^[০-৯]{2}\/[০-৯]{2}: <b>অসুস্থ<\/b>$/);
+
+    const html = (await generateReport(a.ctx, "SATHI", "monthly", "html", q)).body as string;
+    expect(html).toContain(">মন্তব্য</th>");
+    expect(html).toContain("&lt;b&gt;অসুস্থ&lt;/b&gt;");
+    expect(html).not.toContain(evil);
+
+    const x = await generateReport(a.ctx, "SATHI", "monthly", "xlsx", q);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(x.body as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet("রিপোর্ট")!;
+    const values: string[] = [];
+    ws.eachRow((row) => row.eachCell((c) => values.push(String(c.value ?? ""))));
+    expect(values).toContain("মন্তব্য");
+    expect(values).toContain(text);
   });
 });

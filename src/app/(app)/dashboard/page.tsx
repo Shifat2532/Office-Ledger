@@ -4,7 +4,7 @@ import { CalendarDays, Clock, Network, Users } from "lucide-react";
 import { requirePageAuth } from "@/server/auth/page-auth";
 import { getDashboard, type MonthAttendance } from "@/server/services/dashboard";
 import { bnMonthYear, toBnDigits } from "@/lib/bn";
-import { LEDGER_LABEL, LEDGER_SLUG, LEVEL_LABEL, ledgersForLevel, levelsFrom } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_SLUG, ledgersForLevel } from "@/lib/org-levels";
 
 export const metadata: Metadata = { title: "ড্যাশবোর্ড" };
 
@@ -15,32 +15,24 @@ export default async function DashboardPage() {
   const data = await getDashboard(auth);
   const ledgers = ledgersForLevel(auth.scopeLevel);
   const totalWorkforce = ledgers.reduce((s, l) => s + (data.workforce[l] ?? 0), 0);
-  const subLevels = levelsFrom(auth.scopeLevel).slice(1);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <p className="text-sm text-slate-500">{LEVEL_LABEL[auth.scopeLevel]}</p>
-        <h1 className="text-2xl font-semibold text-slate-900">{auth.accountName}</h1>
-      </div>
+      <h1 className="text-2xl font-semibold text-slate-900">{auth.accountName}</h1>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Stat icon={<CalendarDays className="size-5" />} label="চলতি মাস" value={bnMonthYear(new Date())} />
         <Stat icon={<Users className="size-5" />} label="মোট জনশক্তি" value={`${toBnDigits(totalWorkforce)} জন`} />
-        <Stat
-          icon={<Network className="size-5" />}
-          label="অধীনস্থ ইউনিট"
-          value={subLevels.length ? subLevels.map((l) => `${LEVEL_LABEL[l]} ${toBnDigits(data.units[l] ?? 0)}`).join(" · ") : "নেই"}
-        />
+        <Stat icon={<Network className="size-5" />} label="ইউনিট" value={ledgers.map((l) => `${LEDGER_LABEL[l]} ${toBnDigits(data.ledgerUnits[l] ?? 0)}`).join(" · ")} />
       </div>
 
       <section>
-        <h2 className="mb-3 text-base font-semibold text-slate-800">লেজার মডিউল ও উপস্থিতির সারসংক্ষেপ ({bnMonthYear(new Date())})</h2>
+        <h2 className="mb-3 text-base font-semibold text-slate-800">লেজার ও এ মাসের উপস্থিতি ({bnMonthYear(new Date())})</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {ledgers.map((l) => (
             <Link
               key={l}
-              href={`/ledger/${LEDGER_SLUG[l]}/members`}
+              href={`/ledger/${LEDGER_SLUG[l]}`}
               className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand-600 hover:shadow"
             >
               <p className="text-lg font-semibold text-slate-900">{LEDGER_LABEL[l]} লেজার</p>
@@ -78,7 +70,7 @@ export default async function DashboardPage() {
           <h2 className="mb-3 text-base font-semibold text-slate-800">দ্রুত কাজ</h2>
           <div className="space-y-2">
             <Link href="/settings/structure" className="block rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-600 hover:bg-brand-50">
-              সাংগঠনিক কাঠামো পরিচালনা
+              ইউনিট পরিচালনা
             </Link>
             {ledgers.map((l) => (
               <Link key={l} href={`/ledger/${LEDGER_SLUG[l]}/bulk-add`} className="block rounded-lg border border-slate-200 px-3 py-2 text-sm hover:border-brand-600 hover:bg-brand-50">

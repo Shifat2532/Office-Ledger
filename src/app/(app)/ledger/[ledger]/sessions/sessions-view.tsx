@@ -80,6 +80,7 @@ export function SessionsView({ ledger }: { ledger: LedgerKey }) {
     return [...m.values()];
   }, [data]);
 
+  const rootId = units?.find((u) => u.depth === 0)?.id;
   if (!periods) return <Spinner />;
   const activeProgrammes = programmes.filter((p) => p.status === "ACTIVE");
 
@@ -87,8 +88,8 @@ export function SessionsView({ ledger }: { ledger: LedgerKey }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">উপস্থিতি গ্রহণ — প্রোগ্রাম সেশন</h1>
-          <p className="text-sm text-slate-500">বছর, মাস ও প্রোগ্রাম নির্বাচন করুন। একটি প্রোগ্রাম একই মাসে একাধিকবার (ভিন্ন তারিখে) আয়োজন করা যায়।</p>
+          <h1 className="text-2xl font-semibold">আগের উপস্থিতি</h1>
+          <p className="text-sm text-slate-500">মাস বেছে নিন। চলতি মাসের উপস্থিতি খুলে সংশোধন করা যায়; পুরোনো মাস শুধু দেখা যায়।</p>
         </div>
         <div className="flex gap-2">
         <Link
@@ -171,10 +172,17 @@ export function SessionsView({ ledger }: { ledger: LedgerKey }) {
                     </div>
                     <div className="flex flex-wrap gap-1">
                       <Link
-                        href={`${ledgerPath(ledger)}/sessions/${s.id}`}
+                        href={
+                          // Whole-ledger sessions open on the attendance page (with মন্তব্য);
+                          // older per-unit sessions keep their own sheet.
+                          s.orgUnitId === rootId
+                            ? `${ledgerPath(ledger)}?programme=${s.programmeId}&date=${s.heldOn}`
+                            : `${ledgerPath(ledger)}/sessions/${s.id}`
+                        }
                         className="inline-flex h-8 items-center gap-2 rounded-lg bg-brand-700 px-3 text-sm font-medium text-white hover:bg-brand-800"
+                        data-testid="open-session"
                       >
-                        <ClipboardCheck className="size-4" /> {s.locked ? "শীট দেখুন" : "উপস্থিতি শীট"}
+                        <ClipboardCheck className="size-4" /> {s.locked ? "দেখুন" : "খুলুন / সংশোধন"}
                       </Link>
                       {s.canManage && (
                         <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", session: s })} aria-label="সেশন সম্পাদনা">

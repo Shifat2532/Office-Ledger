@@ -6,7 +6,7 @@ import { useState } from "react";
 import { BookOpenCheck, BookUser, KeyRound, LayoutDashboard, LogOut, Menu, Network, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { LEDGER_LABEL, LEDGER_SLUG, ledgersForLevel, LEVEL_LABEL, type OrgLevelKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_SLUG, ledgersForLevel, type OrgLevelKey } from "@/lib/org-levels";
 
 function navFor(level: OrgLevelKey) {
   return [
@@ -52,7 +52,7 @@ export function AppShell({ accountName, username, level, children }: { accountNa
   return (
     <div className="min-h-dvh lg:flex">
       <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:flex lg:flex-col">
-        <Brand accountName={accountName} level={level} />
+        <Brand accountName={accountName} />
         <div className="flex-1 px-3 py-4">{nav}</div>
         <UserBox username={username} onLogout={logout} />
       </aside>
@@ -60,7 +60,6 @@ export function AppShell({ accountName, username, level, children }: { accountNa
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{accountName}</p>
-          <p className="text-xs text-slate-500">{LEVEL_LABEL[level]}</p>
         </div>
         <button className="rounded-md p-2 hover:bg-slate-100" onClick={() => setOpen(true)} aria-label="মেনু খুলুন">
           <Menu className="size-5" />
@@ -71,7 +70,7 @@ export function AppShell({ accountName, username, level, children }: { accountNa
         <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" onClick={() => setOpen(false)}>
           <aside className="flex h-full w-72 flex-col bg-white" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between">
-              <Brand accountName={accountName} level={level} />
+              <Brand accountName={accountName} />
               <button className="m-3 rounded-md p-2 hover:bg-slate-100" onClick={() => setOpen(false)} aria-label="মেনু বন্ধ করুন">
                 <X className="size-5" />
               </button>
@@ -87,7 +86,7 @@ export function AppShell({ accountName, username, level, children }: { accountNa
   );
 }
 
-function Brand({ accountName, level }: { accountName: string; level: OrgLevelKey }) {
+function Brand({ accountName }: { accountName: string }) {
   return (
     <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4">
       <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-700 text-white">
@@ -95,7 +94,7 @@ function Brand({ accountName, level }: { accountName: string; level: OrgLevelKey
       </div>
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold text-slate-900">{accountName}</p>
-        <p className="text-xs text-slate-500">অফিস লেজার · {LEVEL_LABEL[level]}</p>
+        <p className="text-xs text-slate-500">অফিস লেজার</p>
       </div>
     </div>
   );

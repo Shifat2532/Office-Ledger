@@ -52,7 +52,7 @@ type DashboardCtx = Pick<AuthContext, "accountId" | "userId" | "role" | "scopeOr
 export async function getDashboard(ctx: DashboardCtx) {
   const inScope = { accountId: ctx.accountId, ancestorLinks: { some: { ancestorId: ctx.scopeOrgUnitId } } };
   const [byLevel, byLedger, logs] = await Promise.all([
-    db.orgUnit.groupBy({ by: ["level"], where: { ...inScope, archivedAt: null }, _count: true }),
+    db.orgUnit.groupBy({ by: ["level", "ledgerType"], where: { ...inScope, archivedAt: null }, _count: true }),
     db.member.groupBy({
       by: ["ledgerType"],
       where: {
@@ -74,7 +74,9 @@ export async function getDashboard(ctx: DashboardCtx) {
   ]);
   return {
     attendance: await monthAttendance(ctx, inScope),
-    units: Object.fromEntries(byLevel.map((r) => [r.level, r._count])) as Record<string, number>,
+    units: byLevel.reduce<Record<string, number>>((o, r) => ({ ...o, [r.level]: (o[r.level] ?? 0) + r._count }), {}),
+    /** Active units of each ledger (সদস্য / সাথী / কর্মী). */
+    ledgerUnits: byLevel.reduce<Record<string, number>>((o, r) => (r.ledgerType ? { ...o, [r.ledgerType]: (o[r.ledgerType] ?? 0) + r._count } : o), {}),
     workforce: Object.fromEntries(byLedger.map((r) => [r.ledgerType, r._count])) as Record<string, number>,
     activity: logs.map((l) => ({
       id: String(l.id),

@@ -20,6 +20,7 @@ const X = {
   programme: '"><svg onload=window.__xss=3>প্রোগ্রাম',
   note: '<img src=x onerror=window.__xss=4>নোট',
   title: '<iframe srcdoc="<script>parent.__xss=5</script>">',
+  comment: '<img src=x onerror=window.__xss=6>মন্তব্য',
 };
 
 (async () => {
@@ -41,7 +42,7 @@ const X = {
   const m = await (await p.request.post(base + '/api/ledgers/sathi/members', { ...H, data: { orgUnitId: evilUnit.id, name: X.member, joiningDate: today } })).json();
   const prog = await (await p.request.post(base + '/api/ledgers/sathi/programmes', { ...H, data: { name: X.programme, description: X.note } })).json();
   const sess = await (await p.request.post(base + '/api/ledgers/sathi/sessions', { ...H, data: { programmeId: prog.id, heldOn: today, title: X.title } })).json();
-  await p.request.post(base + `/api/sessions/${sess.id}/attendance`, { ...H, data: { changes: [{ memberId: m.id, status: 'LATE', expectedVersion: null }] } });
+  await p.request.post(base + `/api/sessions/${sess.id}/attendance`, { ...H, data: { changes: [{ memberId: m.id, status: 'LATE', note: X.comment, expectedVersion: null }] } });
   await p.request.post(base + '/api/ledgers/sathi/report-notes', { ...H, data: { year: Y, month: M, kind: 'SIDDHANTO', content: X.note } });
 
   // ---- visit every page that renders those values
@@ -55,6 +56,7 @@ const X = {
     ['/ledger/sathi/sessions', 'text=মোট ১টি সেশন'],
     [`/ledger/sathi/sessions/${sess.id}`, '[role=row][data-member]'],
     ['/ledger/sathi/monthly', '[data-testid=matrix]'],
+    [`/ledger/sathi?programme=${prog.id}&date=${today}`, '[data-testid=take-row]'],
     ['/ledger/sathi/multi-month', '[data-testid=matrix]'],
     [`/ledger/sathi/report-preview?kind=monthly&year=${Y}&month=${M}`, 'iframe'],
   ];
@@ -73,6 +75,10 @@ const X = {
   const frame = p.frameLocator('iframe[title="রিপোর্ট প্রিভিউ"]');
   await frame.locator('h1').waitFor();
   assert((await frame.locator('body').textContent()).includes('<img src=x onerror=window.__xss=4>নোট'), 'report preview shows the note literally');
+  assert((await frame.locator('body').textContent()).includes(X.comment), 'report preview shows the মন্তব্য literally');
+  await p.goto(base + '/ledger/sathi/monthly');
+  await p.waitForSelector('[data-testid=row-comment]');
+  assert((await p.locator('[data-testid=row-comment]').first().textContent()).includes(X.comment), 'monthly report shows the মন্তব্য literally');
   const ifr = await p.$('iframe[title="রিপোর্ট প্রিভিউ"]');
   assert((await ifr.getAttribute('sandbox')) === '', 'preview iframe is fully sandboxed');
   // history dialog renders who/what safely

@@ -256,9 +256,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
                     </th>
                     <th className="px-2 py-2.5">ক্রম</th>
                     <th className="px-2 py-2.5">নাম</th>
-                    <th className="px-2 py-2.5">সাংগঠনিক ইউনিট</th>
-                    <th className="px-2 py-2.5">Department</th>
-                    <th className="px-2 py-2.5">Series</th>
+                    <th className="px-2 py-2.5">ইউনিট</th>
                     <th className="px-2 py-2.5">যোগদান</th>
                     <th className="px-2 py-2.5 text-right">কার্যক্রম</th>
                   </tr>
@@ -280,8 +278,6 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
                         </div>
                       </td>
                       <td className="px-2 py-2 text-slate-700">{m.unitPath}</td>
-                      <td className="px-2 py-2 text-slate-700">{m.department ?? "—"}</td>
-                      <td className="px-2 py-2 text-slate-700">{m.series ?? "—"}</td>
                       <td className="px-2 py-2 whitespace-nowrap text-slate-700">{formatBnDate(m.joiningDate)}</td>
                       <td className="px-2 py-2">
                         <div className="flex justify-end gap-1">
@@ -323,7 +319,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
                       {m.code} · {m.unitPath}
                     </p>
                     <p className="text-xs text-slate-500">
-                      {[m.department, m.series].filter(Boolean).join(" · ") || "—"} · যোগদান {formatBnDate(m.joiningDate)}
+                      যোগদান {formatBnDate(m.joiningDate)}
                     </p>
                   </div>
                 </li>

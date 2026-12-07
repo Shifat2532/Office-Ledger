@@ -49,8 +49,11 @@ const N = 480;
 
   // ---- open the sheet from the session list
   await p.goto(base + '/ledger/sathi/sessions'); await p.waitForLoadState('networkidle');
+  const opens = await p.locator('[data-testid=open-session]').evaluateAll((as) => as.map((x) => x.getAttribute('href')));
+  assert(opens.includes(`/ledger/sathi?programme=${prog.id}&date=${today}`), 'আগের উপস্থিতি: a whole-ledger session opens on the attendance page');
+  // The per-session sheet (kept for older per-unit sessions) still works at its address.
   const t0 = Date.now();
-  await p.locator('a:has-text("উপস্থিতি শীট")').first().click();
+  await p.goto(base + `/ledger/sathi/sessions/${sess.id}`);
   await p.waitForSelector('[role=row][data-member]');
   const loadMs = Date.now() - t0;
   const rows = p.locator('[role=row][data-member]');

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Cell, Matrix } from "../services/reports";
 import type { NotesByKind } from "../services/reports";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
+import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } from "@/lib/org-levels";
 
 /*
@@ -116,7 +117,7 @@ export function renderReportHtml(
         j += n;
       }
     }
-    const totalsHead = isLast ? `<th rowspan="${multi ? 2 : 1}" class="tot">উপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">লেট</th><th rowspan="${multi ? 2 : 1}" class="tot">ছুটি</th><th rowspan="${multi ? 2 : 1}" class="tot">অনুপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">বাকি</th>` : "";
+    const totalsHead = isLast ? `<th rowspan="${multi ? 2 : 1}" class="tot">উপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">লেট</th><th rowspan="${multi ? 2 : 1}" class="tot">ছুটি</th><th rowspan="${multi ? 2 : 1}" class="tot">অনুপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">বাকি</th><th rowspan="${multi ? 2 : 1}" class="cmt">মন্তব্য</th>` : "";
     const lead = `${hasGroupCol ? `<th rowspan="${multi ? 2 : 1}" class="grp">${esc(groupHeader)}</th>` : ""}<th rowspan="${multi ? 2 : 1}" class="name">${esc(ledger)}দের নাম</th>`;
     const head =
       (multi ? `<tr>${lead}${monthCells.join("")}${totalsHead}</tr><tr>` : `<tr>${lead}`) +
@@ -124,7 +125,7 @@ export function renderReportHtml(
       (multi ? "" : totalsHead) +
       `</tr>`;
     const span = hasGroupCol ? 2 : 1;
-    const totPad = isLast ? `<td colspan="5" class="blank"></td>` : "";
+    const totPad = isLast ? `<td colspan="6" class="blank"></td>` : "";
     const dateRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">প্রোগ্রামের তারিখঃ</td>${sessionCols.map((s) => `<td class="c">${dm(s.heldOn)}</td>`).join("")}${totPad}</tr>`;
     const totalRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">মোট উপস্থিতিঃ</td>${cols
       .map((i) => (m.sessions[i]!.future ? `<td class="c">—</td>` : `<td class="c"><b>${toBnDigits(m.sessionTotals[i]!.present)}</b>/${toBnDigits(m.sessionTotals[i]!.total)}</td>`))
@@ -141,7 +142,7 @@ export function renderReportHtml(
               return `<td class="c ${CELL_CLASS[key]}">${CELL_TEXT[key]}</td>`;
             });
             const tots = isLast
-              ? `<td class="c b">${toBnDigits(r.totals.present)}/${toBnDigits(r.totals.total)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="c">${toBnDigits(r.totals.unmarked)}</td>`
+              ? `<td class="c b">${toBnDigits(r.totals.present)}/${toBnDigits(r.totals.total)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="c">${toBnDigits(r.totals.unmarked)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
               : "";
             return `<tr>${grp}<td class="name"><span class="sn">${toBnDigits(serial)}.</span> ${esc(r.name)}</td>${cells.join("")}${tots}</tr>`;
           })
@@ -187,6 +188,8 @@ table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-br
 .grid .c { text-align: center; }
 .grid .b { font-weight: 700; }
 .grid .lbl { text-align: right; font-size: 8.5pt; }
+.grid th.cmt { min-width: 90px; }
+.grid td.cmt { font-size: 8pt; max-width: 200px; white-space: normal; overflow-wrap: anywhere; }
 .grid .meta-row td { font-size: 8.5pt; }
 .grid .blank { border-top: none; border-bottom: none; }
 .sn { color: #555; }

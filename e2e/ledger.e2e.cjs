@@ -208,7 +208,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
     ['/ledger/sathi/by-unit', 'm-by-unit', 'text=মোট ৩২'],
     ['/ledger/sathi/import', 'm-import', 'text=Template'],
     ['/ledger/sathi/bulk-add', 'm-bulk', 'text=সারি ১'],
-    ['/dashboard', 'm-dashboard', 'text=লেজার মডিউল'],
+    ['/dashboard', 'm-dashboard', 'text=লেজার ও এ মাসের উপস্থিতি'],
   ]) {
     await mp.goto(base + path); await mp.waitForSelector(wait);
     const sw = await mp.evaluate(() => document.documentElement.scrollWidth);

@@ -9,7 +9,19 @@ export async function generateMetadata({ params }: { params: Promise<{ ledger: s
 }
 
 /** Opening a ledger goes straight to taking attendance. */
-export default async function LedgerIndex({ params }: { params: Promise<{ ledger: string }> }) {
+export default async function LedgerIndex({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ ledger: string }>;
+  searchParams: Promise<{ programme?: string; date?: string }>;
+}) {
   await requirePageAuth();
-  return <TakeAttendance ledger={ledgerFromSlug((await params).ledger)!} />;
+  const q = await searchParams;
+  // From "আগের উপস্থিতি": open that programme + date (validated again by the API).
+  const initial =
+    typeof q.programme === "string" && /^[0-9a-f-]{36}$/i.test(q.programme) && typeof q.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(q.date)
+      ? { programmeId: q.programme, date: q.date }
+      : undefined;
+  return <TakeAttendance ledger={ledgerFromSlug((await params).ledger)!} initial={initial} />;
 }

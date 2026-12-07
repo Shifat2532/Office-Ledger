@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import type { Matrix, NotesByKind } from "../services/reports";
 import { groupRows, monthsLabel, type GroupLevel } from "./html";
 import { BN_MONTHS } from "@/lib/bn";
+import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE } from "@/lib/org-levels";
 
 /*
@@ -33,7 +34,7 @@ export async function renderReportXlsx(
   const ws = wb.addWorksheet("রিপোর্ট", { pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const groupHeader = opts.groupLevel === "ALL" ? "ইউনিট" : opts.groupLevel ? LEVEL_LABEL[opts.groupLevel] : "ইউনিট";
   const fixed = ["ক্রম", "আইডি", groupHeader, `${ledger}দের নাম`];
-  const tail = ["উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "এখনো নেওয়া হয়নি", "প্রযোজ্য"];
+  const tail = ["উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "এখনো নেওয়া হয়নি", "প্রযোজ্য", "মন্তব্য"];
   const nCols = fixed.length + m.sessions.length + tail.length;
 
   ws.addRow([`${ledger} কার্য বিবরণী — ${monthsLabel(m)}`]).font = { name: FONT, bold: true, size: 14 };
@@ -71,14 +72,15 @@ export async function renderReportXlsx(
   // fill on each of up to ~500k cells). Same look, a fraction of the work.
   const textStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border };
   const centerStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border, alignment: { horizontal: "center" } };
+  const noteStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border, alignment: { wrapText: true, vertical: "top" } };
   const firstDataRow = ws.rowCount + 1;
   let serial = 0;
   for (const g of groupRows(m, opts.groupLevel)) {
     for (const r of g.rows) {
       serial++;
       const cells = r.cells.map((c) => TEXT[c === null ? "NA" : c]);
-      const row = ws.addRow([serial, r.code, g.label, r.name, ...cells, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, r.totals.unmarked, r.totals.total]);
-      for (let col = 1; col <= nCols; col++) row.getCell(col).style = col > fixed.length ? centerStyle : textStyle;
+      const row = ws.addRow([serial, r.code, g.label, r.name, ...cells, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, r.totals.unmarked, r.totals.total, commentText(m.sessions, r.comments)]);
+      for (let col = 1; col <= nCols; col++) row.getCell(col).style = col === nCols ? noteStyle : col > fixed.length ? centerStyle : textStyle;
     }
   }
   const lastDataRow = ws.rowCount;
@@ -104,6 +106,7 @@ export async function renderReportXlsx(
   ws.getColumn(4).width = 28;
   for (let i = 0; i < m.sessions.length; i++) ws.getColumn(fixed.length + 1 + i).width = 11;
   for (let i = 0; i < tail.length; i++) ws.getColumn(fixed.length + m.sessions.length + 1 + i).width = 11;
+  ws.getColumn(nCols).width = 40;
   void firstHeader;
 
   // ---------------- summary sheet
