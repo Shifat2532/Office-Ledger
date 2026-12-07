@@ -209,7 +209,6 @@ async function runViewport(browser, vp, seed) {
     need(box.width <= vp.width + 1, `dialog wider than screen (${box.width})`);
     await p.selectOption('#mf-unit', { index: 1 });
     await p.fill('#mf-name', `রেসপন্সিভ পরীক্ষা ${vp.width}`);
-    await p.fill('#mf-join', `${Y}-${pad(M)}-01`);
     const save = dlg.locator('button:has-text("সংরক্ষণ")');
     await save.scrollIntoViewIfNeeded();
     need(await inViewport(save), 'save button not reachable');

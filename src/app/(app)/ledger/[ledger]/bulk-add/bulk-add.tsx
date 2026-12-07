@@ -42,7 +42,8 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
     setErrors(new Map());
     setDups(new Map());
     try {
-      const payload = filled.map((r) => ({ ...r, key: undefined, mobile: r.mobile || null, department: r.department || null, series: r.series || null }));
+      // Only name and unit; everyone counts from the 1st of the current month (server default).
+      const payload = filled.map((r) => ({ orgUnitId: r.orgUnitId, name: r.name }));
       const res = await api<{ created: number }>(`${ledgerApi(ledger)}/members/bulk`, { body: { rows: payload, allowDuplicateRows: [...allow] } });
       toast.success(`${toBnDigits(res.created)} জন ${LEDGER_LABEL[ledger]} যুক্ত হয়েছে`);
       router.push(`${ledgerPath(ledger)}/members`);
@@ -65,7 +66,7 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">একসাথে অনেকজন {LEDGER_LABEL[ledger]} যুক্ত করুন</h1>
-        <p className="text-sm text-slate-500">খালি সারি উপেক্ষা করা হবে। নতুন সারি আগের সারির ইউনিট ও তারিখ নিয়ে তৈরি হয়।</p>
+        <p className="text-sm text-slate-500">খালি সারি উপেক্ষা করা হবে। নতুন সারি আগের সারির ইউনিট নিয়ে তৈরি হয়। সবার হিসাব চলতি মাস থেকে শুরু হবে।</p>
       </div>
       {message && <Alert tone={dups.size ? "amber" : "rose"}>{message}</Alert>}
       <div className="space-y-3">
@@ -80,17 +81,9 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
                   <Trash2 className="size-4" />
                 </button>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
-                <div className="lg:col-span-2">
-                  <UnitSelect units={units} value={r.orgUnitId} onChange={(v) => update(r.key, { orgUnitId: v })} invalid={!!err("orgUnitId")} />
-                </div>
+              <div className="grid gap-2 sm:grid-cols-2">
                 <Input aria-label={`সারি ${i + 1} নাম`} placeholder="নাম *" value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} invalid={!!err("name")} />
-                <Input aria-label={`সারি ${i + 1} মোবাইল`} placeholder="মোবাইল" inputMode="tel" value={r.mobile} onChange={(e) => update(r.key, { mobile: e.target.value })} invalid={!!err("mobile")} />
-                <Input aria-label={`সারি ${i + 1} Department`} placeholder="Department" value={r.department} onChange={(e) => update(r.key, { department: e.target.value })} />
-                <div className="flex gap-2">
-                  <Input aria-label={`সারি ${i + 1} Series`} placeholder="Series" value={r.series} onChange={(e) => update(r.key, { series: e.target.value })} />
-                  <Input aria-label={`সারি ${i + 1} যোগদানের তারিখ`} type="date" max={todayISO()} value={r.joiningDate} onChange={(e) => update(r.key, { joiningDate: e.target.value })} invalid={!!err("joiningDate")} />
-                </div>
+                <UnitSelect units={units} value={r.orgUnitId} onChange={(v) => update(r.key, { orgUnitId: v })} invalid={!!err("orgUnitId")} />
               </div>
               {["orgUnitId", "name", "mobile", "joiningDate"].map((f) => err(f) && <p key={f} className="mt-1 text-xs text-rose-600">{err(f)}</p>)}
               {d && (

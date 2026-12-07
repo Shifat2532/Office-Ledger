@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { todayISO } from "@/lib/dates";
-import { toBnDigits } from "@/lib/bn";
+import { BN_MONTHS, toBnDigits } from "@/lib/bn";
 import { LEDGER_LABEL, ledgersForLevel, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Alert, Button, Field, Input, Modal, Select } from "@/components/ui";
 import { DuplicateList, ledgerApi, UnitSelect, type DuplicateCandidate, type Member, type UnitOption } from "./shared";
@@ -68,11 +68,14 @@ export function MemberFormDialog({
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
   async function save(allowDuplicate = false) {
+    // Only name and unit are asked for. Editing keeps the other stored values as they
+    // are; a new person is counted from the 1st of the current month (server default).
     const body = {
       ...form,
       mobile: form.mobile || null,
       department: form.department || null,
       series: form.series || null,
+      joiningDate: member ? form.joiningDate : undefined,
       allowDuplicate,
     };
     const saved = await s.run(
@@ -129,28 +132,19 @@ export function MemberFormDialog({
       ) : (
         <div className="space-y-4">
           {s.error && <Alert>{s.error}</Alert>}
-          {!member && (
-            <Field label="সাংগঠনিক ইউনিট *" htmlFor="mf-unit" error={s.fields.orgUnitId}>
-              <UnitSelect id="mf-unit" units={units} value={form.orgUnitId} onChange={(v) => setForm({ ...form, orgUnitId: v })} invalid={!!s.fields.orgUnitId} />
-            </Field>
-          )}
           <Field label="নাম *" htmlFor="mf-name" error={s.fields.name}>
             <Input id="mf-name" value={form.name} onChange={set("name")} invalid={!!s.fields.name} autoFocus />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="মোবাইল" htmlFor="mf-mobile" error={s.fields.mobile}>
-              <Input id="mf-mobile" inputMode="tel" value={form.mobile} onChange={set("mobile")} invalid={!!s.fields.mobile} />
+          {!member && (
+            <Field label="ইউনিট *" htmlFor="mf-unit" error={s.fields.orgUnitId}>
+              <UnitSelect id="mf-unit" units={units} value={form.orgUnitId} onChange={(v) => setForm({ ...form, orgUnitId: v })} invalid={!!s.fields.orgUnitId} />
             </Field>
-            <Field label="যোগদানের তারিখ *" htmlFor="mf-join" error={s.fields.joiningDate}>
-              <Input id="mf-join" type="date" max={todayISO()} value={form.joiningDate} onChange={set("joiningDate")} invalid={!!s.fields.joiningDate} />
-            </Field>
-            <Field label="Department" htmlFor="mf-dept">
-              <Input id="mf-dept" value={form.department} onChange={set("department")} />
-            </Field>
-            <Field label="Series" htmlFor="mf-series">
-              <Input id="mf-series" value={form.series} onChange={set("series")} />
-            </Field>
-          </div>
+          )}
+          {!member && (
+            <p className="text-xs text-slate-500" data-testid="join-month-note">
+              {`${BN_MONTHS[Number(todayISO().slice(5, 7)) - 1]} ${toBnDigits(todayISO().slice(0, 4))}`} থেকে এই তালিকায় থাকবেন ও উপস্থিতির হিসাব শুরু হবে।
+            </p>
+          )}
           {member && <p className="text-xs text-slate-500">ইউনিট পরিবর্তনের জন্য &quot;ইউনিট পরিবর্তন&quot; ব্যবহার করুন — এতে কার্যকর তারিখসহ ইতিহাস থাকে।</p>}
         </div>
       )}

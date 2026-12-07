@@ -28,28 +28,27 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.goto(base + '/dashboard'); await p.waitForLoadState('networkidle');
   assert(await p.locator('nav >> text=সাথী লেজার').count() > 0, 'sidebar shows ledgers');
 
-  // ---- add single member
+  // ---- add single member: the form asks only for name and unit
   await p.click('text=সাথী লেজার >> nth=0');
   await p.waitForURL('**/ledger/sathi/members');
   await p.waitForSelector('text=কোনো সাথী পাওয়া যায়নি');
+  // M-00001 with a fixed past joining date and a mobile number (API still accepts them),
+  // so the later transfer / promotion steps do not depend on today's date.
+  const m1 = await p.request.post(base + '/api/ledgers/sathi/members', { headers: { origin: base }, data: {
+    orgUnitId: (await (await p.request.get(base + '/api/ledgers/sathi/units')).json()).units.find((u) => u.name === 'ইসিই').id,
+    name: 'আব্দুল্লাহ আল মাহমুদ', mobile: '01711000000', department: 'ইসিই', series: '১৯', joiningDate: '2026-01-10' } });
+  assert(m1.status() === 201, 'member created with permanent ID M-00001 (API)');
+  await p.reload(); await p.waitForSelector('td >> text=আব্দুল্লাহ আল মাহমুদ');
   await p.click('button:has-text("নতুন সাথী")');
-  await p.selectOption('#mf-unit', { label: '  ইসিই (ওয়ার্ড)' });
-  await p.fill('#mf-name', 'আব্দুল্লাহ আল মাহমুদ');
-  await p.fill('#mf-mobile', '01711000000');
-  await p.fill('#mf-dept', 'ইসিই'); await p.fill('#mf-series', '১৯');
-  await p.fill('#mf-join', '2026-01-10');
-  await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
-  await p.waitForSelector('td >> text=আব্দুল্লাহ আল মাহমুদ');
-  assert(await p.locator('td >> text=M-00001').count() === 1, 'member created with permanent ID M-00001');
+  assert((await p.locator('#mf-mobile').count()) === 0 && (await p.locator('#mf-join').count()) === 0 && (await p.locator('#mf-dept').count()) === 0, 'add form has only name and unit');
+  assert((await p.textContent('[data-testid=join-month-note]')).includes('থেকে এই তালিকায় থাকবেন'), 'form says from which month the person counts');
 
-  // ---- duplicate warning
-  await p.click('button:has-text("নতুন সাথী")');
-  await p.selectOption('#mf-unit', { label: '  মেকানিক্যাল (ওয়ার্ড)' });
-  await p.fill('#mf-name', 'অন্য কেউ'); await p.fill('#mf-mobile', '+880 1711-000000');
-  await p.fill('#mf-join', '2026-01-10');
+  // ---- duplicate warning (same name in the same unit)
+  await p.fill('#mf-name', 'আব্দুল্লাহ আল মাহমুদ');
+  await p.selectOption('#mf-unit', { label: '  ইসিই (ওয়ার্ড)' });
   await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
   await p.waitForSelector('text=সম্ভাব্য ডুপ্লিকেট পাওয়া গেছে');
-  assert(await p.locator('text=একই মোবাইল').count() === 1, 'duplicate by mobile detected');
+  assert(await p.locator('text=একই নাম ও ইউনিট').count() === 1, 'duplicate by name + unit detected');
   await p.screenshot({ path: S + 'duplicate-warning.png' });
   await p.click('role=dialog >> button:has-text("ফিরে যান")');
   await p.click('role=dialog >> button:has-text("বাতিল")');
@@ -62,7 +61,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.fill('input[aria-label="সারি 1 নাম"]', 'হাসানুল বান্না');
   await p.fill('input[aria-label="সারি 2 নাম"]', 'বিদ্যুৎ আলী');
   await p.fill('input[aria-label="সারি 3 নাম"]', 'আব্দুল্লাহ আল মাহমুদ');
-  for (const i of [1, 2, 3]) await p.fill(`input[aria-label="সারি ${i} যোগদানের তারিখ"]`, '2026-02-01');
+  assert((await p.locator('input[aria-label="সারি 1 মোবাইল"]').count()) === 0, 'bulk add asks only name and unit');
   await p.click('button:has-text("৩ জন সংরক্ষণ করুন")');
   await p.waitForSelector('text=জেনেশুনে তবুও যুক্ত করুন');
   await p.screenshot({ path: S + 'bulk-add-duplicate.png', fullPage: true });
@@ -80,7 +79,9 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   for (let i = 1; i <= 30; i++) ws.addRow([null, `ইমপোর্ট সাথী ${i}`, i % 2 ? 'উত্তর থানা / মেকানিক্যাল' : 'দক্ষিণ থানা', `0190000${String(i).padStart(4, '0')}`, 'সিভিল', '২০', '2026-03-01']);
   ws.addRow([null, '', 'ভুল ইউনিট', '12', null, null, 'কাল']); // error row 32
   ws.addRow([null, 'হাসানুল বান্না', 'উত্তর থানা / ইসিই', null, null, null, '2026-03-01']); // duplicate row 33
-  ws.addRow(['M-00002', 'হাসানুল বান্না (সংশোধিত)', 'উত্তর থানা / ইসিই', null, 'ইইই', null, '2026-02-01']); // update row 34
+  // Update row: name + department change; joining date = the bulk-added one (1st of this month).
+  const monthStart = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()).slice(0, 8) + '01';
+  ws.addRow(['M-00002', 'হাসানুল বান্না (সংশোধিত)', 'উত্তর থানা / ইসিই', null, 'ইইই', null, monthStart]); // update row 34
   const file = S + 'upload.xlsx';
   await wb.xlsx.writeFile(file);
   await p.goto(base + '/ledger/sathi/import'); await p.waitForLoadState('networkidle');

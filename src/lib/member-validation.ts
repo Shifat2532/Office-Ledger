@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cleanName, NAME_MAX } from "./validation";
-import { isValidISODate } from "./dates";
+import { isValidISODate, monthStartISO, todayISO } from "./dates";
 import { isPlausibleMobile, normalizeMobile } from "./normalize";
 import { LEDGER_TYPES } from "./org-levels";
 
@@ -34,10 +34,14 @@ export const personFields = {
   series: optionalText(100, "Series"),
 };
 
+/** A person is counted from the first day of the month they are added in. */
+export const defaultJoiningDate = () => monthStartISO(todayISO());
+
 export const createMemberSchema = z.object({
-  orgUnitId: z.string({ required_error: "সাংগঠনিক ইউনিট নির্বাচন করুন" }).uuid("সাংগঠনিক ইউনিট নির্বাচন করুন"),
+  orgUnitId: z.string({ required_error: "ইউনিট নির্বাচন করুন" }).uuid("ইউনিট নির্বাচন করুন"),
   ...personFields,
-  joiningDate: isoDate("যোগদানের তারিখ দিন"),
+  // Optional: without a date the person counts from the 1st of the current month.
+  joiningDate: z.preprocess((v) => (v == null || (typeof v === "string" && !v.trim()) ? undefined : v), isoDate("যোগদানের তারিখ দিন").default(defaultJoiningDate)),
   allowDuplicate: z.boolean().optional().default(false),
 });
 export type CreateMemberInput = z.input<typeof createMemberSchema>;
