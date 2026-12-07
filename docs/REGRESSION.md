@@ -305,3 +305,6 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
 | Check | Result |
 |---|---|
 | `tests/take-attendance.test.ts` | ✅ 5 / 5. New: comments in report JSON, HTML (escaped) and Excel |
+| `e2e/take.e2e.cjs` | ✅ 26 / 26. New: the ⋮ menu items, আগের উপস্থিতি reopening the saved attendance, and the মন্তব্য column in the monthly report |
+| `e2e/security.e2e.cjs` | ✅ 26. New: an XSS payload in a মন্তব্য stays text on the attendance page, the monthly view and the report preview |
+| Full regression | ✅ lint and `tsc` clean. Vitest 171 + 6 skipped, and 177/177 as `ledger_app`. E2E: foundation 32, ledger 30, programmes 22, attendance 28, reports 33, print 30, order 24, responsive 105/105, security 26, take 26. The E2E changes only follow the new links: ledger cards and the session list open the attendance page, the ⋮ menu replaces the strip, and the bulk Department edit is checked via the API |

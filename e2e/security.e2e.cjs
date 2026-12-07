@@ -76,11 +76,11 @@ const X = {
   await frame.locator('h1').waitFor();
   assert((await frame.locator('body').textContent()).includes('<img src=x onerror=window.__xss=4>নোট'), 'report preview shows the note literally');
   assert((await frame.locator('body').textContent()).includes(X.comment), 'report preview shows the মন্তব্য literally');
+  const ifr = await p.$('iframe[title="রিপোর্ট প্রিভিউ"]');
+  assert((await ifr.getAttribute('sandbox')) === '', 'preview iframe is fully sandboxed');
   await p.goto(base + '/ledger/sathi/monthly');
   await p.waitForSelector('[data-testid=row-comment]');
   assert((await p.locator('[data-testid=row-comment]').first().textContent()).includes(X.comment), 'monthly report shows the মন্তব্য literally');
-  const ifr = await p.$('iframe[title="রিপোর্ট প্রিভিউ"]');
-  assert((await ifr.getAttribute('sandbox')) === '', 'preview iframe is fully sandboxed');
   // history dialog renders who/what safely
   await p.goto(base + `/ledger/sathi/sessions/${sess.id}`);
   await p.locator('button[aria-label$="পরিবর্তনের ইতিহাস"]').first().click();
