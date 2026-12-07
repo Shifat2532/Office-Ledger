@@ -56,7 +56,7 @@ async function assertSiblingNamesFree(tx: Tx, accountId: string, parentId: strin
   });
   const taken = new Set(siblings.map((s) => s.name.trim().toLowerCase()));
   const clash = names.find((n) => taken.has(n.toLowerCase()));
-  if (clash) throw new AppError("CONFLICT", `একই স্তরে "${clash}" নামে একটি ইউনিট ইতোমধ্যে আছে`);
+  if (clash) throw new AppError("CONFLICT", `${ledgerType ? "এই খাতায়" : "একই স্তরে"} "${clash}" নামে একটি ইউনিট ইতোমধ্যে আছে`);
 }
 
 export async function addUnits(ctx: ScopeCtx, input: unknown) {
