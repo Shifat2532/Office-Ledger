@@ -61,7 +61,7 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   // Dashboard shows the same current-month numbers as the monthly report.
   const rep = { present: await card('উপস্থিত (লেটসহ)'), late: await card('লেট'), leave: await card('ছুটি'), absent: await card('ছুটি ছাড়া অনুপস্থিত') };
   await p.goto(base + '/dashboard');
-  const sathi = p.locator('a[href="/ledger/sathi/members"] [data-testid=month-attendance]');
+  const sathi = p.locator('a[href="/ledger/sathi"] [data-testid=month-attendance]');
   const dv = async (l) => (await sathi.locator(`[data-label="${l}"] dd`).textContent());
   const dash = { present: await dv('উপস্থিত (লেটসহ)'), late: await dv('লেট'), leave: await dv('ছুটি'), absent: await dv('অনুপস্থিত') };
   assert(JSON.stringify(dash) === JSON.stringify(rep), `dashboard attendance summary matches the monthly report ${JSON.stringify(dash)}`);
