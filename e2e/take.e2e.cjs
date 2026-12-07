@@ -113,6 +113,8 @@ const [Y, M] = today.split('-').map(Number);
   await p.screenshot({ path: S + 'take-monthly-comments.png', fullPage: true });
   await p.goto(base + '/ledger/sathi');
   await p.waitForSelector('#ta-month');
+  await p.selectOption('#ta-programme', { label: 'সাপ্তাহিক বৈঠক' });
+  await p.waitForSelector('[data-testid=take-row]');
 
   // ---- previous month: read-only
   await p.selectOption('#ta-month', { index: 1 });
