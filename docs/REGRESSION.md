@@ -272,4 +272,5 @@ Test notation:
 | Check | Result |
 |---|---|
 | `tests/take-attendance.test.ts` | ✅ 4 / 4. Covers the roster by unit with nothing created, first save creates the session, notes, the same programme + date reusing the session, stale-edit conflicts, future / locked / wrong-ledger refusals, and the DB refusing notes over 200 characters |
-| `e2e/take.e2e.cjs` | ✅ 26 / 26. Covers the ledger link, defaults, grouping, উপস্থিত + লেট + মন্তব্য, ছুটি + মন্তব্য, the unsaved-change prompt, save, reopen and correction, report counts, previous month read-only, and at 390 px: no sideways scroll, 40 px buttons, Save visible |
+| `e2e/take.e2e.cjs` | ✅ 23 / 23. Covers the ledger link, defaults, grouping, উপস্থিত + লেট + মন্তব্য, ছুটি + মন্তব্য, the unsaved-change prompt, save, reopen and correction, report counts, previous month read-only, and at 390 px: no sideways scroll, 40 px buttons, Save visible |
+| Full regression | ✅ lint and `tsc` clean. Vitest 170 + 6 skipped, and 176/176 as `ledger_app`. E2E: foundation 32, ledger 30 (the ledger link now opens the attendance page), programmes 22, attendance 27, reports 33, print 30, order 24, responsive 105/105, security 23, take 23 |
