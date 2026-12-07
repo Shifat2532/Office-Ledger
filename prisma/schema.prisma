@@ -324,6 +324,8 @@ model Attendance {
   sessionId         String           @db.Uuid
   memberId          String           @db.Uuid
   status            AttendanceStatus
+  /// Optional comment (মন্তব্য), at most 200 characters.
+  note              String?
   /// The member's org unit at the time of the session (history-proof).
   orgUnitIdSnapshot String           @db.Uuid
   recordedById      String?          @db.Uuid

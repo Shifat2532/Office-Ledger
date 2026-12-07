@@ -141,7 +141,7 @@ describe("concurrent updates never lose data", () => {
     const a = await saveAttendance(ctx, session.id, { changes: [change(m.w1a.id, "PRESENT", null)] });
     const b = await saveAttendance(ctx, session.id, { changes: [change(m.w1a.id, "ABSENT", null), change(m.w1b.id, "LATE", null)] });
     expect(b.applied.map((x) => x.memberId)).toEqual([m.w1b.id]); // independent cell saved
-    expect(b.conflicts).toEqual([{ memberId: m.w1a.id, status: "PRESENT", version: a.applied[0]!.version }]);
+    expect(b.conflicts).toEqual([{ memberId: m.w1a.id, status: "PRESENT", note: null, version: a.applied[0]!.version }]);
     const sheet = await getSheet(ctx, session.id);
     expect(sheet.rows.find((r) => r.memberId === m.w1a.id)!.status).toBe("PRESENT");
     // B retries knowingly with the current version
@@ -173,7 +173,7 @@ describe("concurrent updates never lose data", () => {
     await saveAttendance(ctx, session.id, { changes: [change(m.w1a.id, null, v1)] }); // admin B clears
     const v3 = (await saveAttendance(ctx, session.id, { changes: [change(m.w1a.id, "LATE", null)] })).applied[0]!.version; // admin C marks
     const stale = await saveAttendance(ctx, session.id, { changes: [change(m.w1a.id, "ABSENT", v1)] }); // admin A still holds v1
-    expect(stale.conflicts).toEqual([{ memberId: m.w1a.id, status: "LATE", version: v3 }]);
+    expect(stale.conflicts).toEqual([{ memberId: m.w1a.id, status: "LATE", note: null, version: v3 }]);
   });
 });
 

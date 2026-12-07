@@ -30,7 +30,10 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
 
   // ---- add single member: the form asks only for name and unit
   await p.click('text=সাথী লেজার >> nth=0');
-  await p.waitForURL('**/ledger/sathi/members');
+  await p.waitForURL(/\/ledger\/sathi$/);
+  await p.waitForSelector('h1:has-text("সাথী উপস্থিতি")');
+  log('ok ledger link opens the attendance page');
+  await p.goto(base + '/ledger/sathi/members');
   await p.waitForSelector('text=কোনো সাথী পাওয়া যায়নি');
   // M-00001 with a fixed past joining date and a mobile number (API still accepts them),
   // so the later transfer / promotion steps do not depend on today's date.

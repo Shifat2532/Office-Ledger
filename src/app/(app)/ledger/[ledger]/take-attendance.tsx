@@ -1,0 +1,357 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckCheck, ListChecks, RotateCcw, Users } from "lucide-react";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { BN_MONTHS, toBnDigits } from "@/lib/bn";
+import { todayISO } from "@/lib/dates";
+import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
+import { Alert, Button, Card, Field, Input, Select, Spinner } from "@/components/ui";
+import { ledgerApi, ledgerPath } from "@/components/ledger/shared";
+
+type Status = "PRESENT" | "LATE" | "LEAVE" | "ABSENT";
+type Mark = "PRESENT" | "LEAVE" | "ABSENT" | null;
+type Row = { memberId: string; code: string; name: string; unitId: string; status: Status | null; note: string | null; version: string | null };
+type Sheet = {
+  sessionId: string | null;
+  programme: { id: string; name: string };
+  date: string;
+  readOnly: "LOCKED" | "FUTURE" | null;
+  units: { id: string; path: string; name: string }[];
+  rows: Row[];
+};
+type Edit = { mark: Mark; late: boolean; note: string };
+type Programme = { id: string; name: string };
+
+const MARKS: { key: Exclude<Mark, null>; label: string; on: string; off: string }[] = [
+  { key: "PRESENT", label: "উপস্থিত", on: "bg-emerald-600 text-white border-emerald-600", off: "border-emerald-300 text-emerald-800 hover:bg-emerald-50" },
+  { key: "LEAVE", label: "ছুটি", on: "bg-sky-600 text-white border-sky-600", off: "border-sky-300 text-sky-800 hover:bg-sky-50" },
+  { key: "ABSENT", label: "অনুপস্থিত", on: "bg-rose-600 text-white border-rose-600", off: "border-rose-300 text-rose-800 hover:bg-rose-50" },
+];
+
+const fromStatus = (s: Status | null, note: string | null): Edit => ({
+  mark: s === "LATE" ? "PRESENT" : s,
+  late: s === "LATE",
+  note: note ?? "",
+});
+const toStatus = (e: Edit): Status | null => (e.mark === "PRESENT" && e.late ? "LATE" : e.mark);
+const monthOf = (iso: string) => iso.slice(0, 7);
+const lastDay = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return `${ym}-${String(new Date(y!, m!, 0).getDate()).padStart(2, "0")}`;
+};
+
+/**
+ * "উপস্থিতি নিন": the ledger's main page. Pick month, date and programme; mark each
+ * person উপস্থিত / ছুটি / অনুপস্থিত (+ লেট as a marker on উপস্থিত) with an optional
+ * মন্তব্য; nothing is stored until "সংরক্ষণ করুন". Opening the page always starts a
+ * new selection; a programme + date that was already taken opens for correction.
+ */
+export function TakeAttendance({ ledger }: { ledger: LedgerKey }) {
+  const label = LEDGER_LABEL[ledger];
+  const today = todayISO();
+  const [month, setMonth] = useState(monthOf(today));
+  const [date, setDate] = useState(today);
+  const [programmeId, setProgrammeId] = useState("");
+  const [programmes, setProgrammes] = useState<Programme[] | null>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [saving, setSaving] = useState(false);
+
+  // Last 12 months up to the current one.
+  const months = useMemo(() => {
+    const out: string[] = [];
+    const [y, m] = monthOf(today).split("-").map(Number);
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(y!, m! - 1 - i, 1);
+      out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    }
+    return out;
+  }, [today]);
+
+  useEffect(() => {
+    api<{ programmes: Programme[] }>(`${ledgerApi(ledger)}/programmes?status=ACTIVE`)
+      .then((r) => setProgrammes(r.programmes))
+      .catch(() => setProgrammes([]));
+  }, [ledger]);
+
+  const load = useCallback(async () => {
+    if (!programmeId || !date) return setSheet(null);
+    setLoading(true);
+    try {
+      const s = await api<Sheet>(`${ledgerApi(ledger)}/take?programmeId=${programmeId}&date=${date}`);
+      setSheet(s);
+      setEdits(Object.fromEntries(s.rows.map((r) => [r.memberId, fromStatus(r.status, r.note)])));
+    } catch (e) {
+      setSheet(null);
+      toast.error(e instanceof ApiError ? e.message : "তালিকা লোড করা যায়নি");
+    } finally {
+      setLoading(false);
+    }
+  }, [ledger, programmeId, date]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const changed = useMemo(() => {
+    if (!sheet) return [];
+    return sheet.rows.filter((r) => {
+      const e = edits[r.memberId]!;
+      return toStatus(e) !== r.status || (e.mark ? e.note.trim() : "") !== (r.note ?? "");
+    });
+  }, [sheet, edits]);
+  const dirty = changed.length > 0;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const counts = useMemo(() => {
+    const c = { present: 0, late: 0, leave: 0, absent: 0, none: 0 };
+    for (const e of Object.values(edits)) {
+      if (e.mark === "PRESENT") {
+        c.present++;
+        if (e.late) c.late++;
+      } else if (e.mark === "LEAVE") c.leave++;
+      else if (e.mark === "ABSENT") c.absent++;
+      else c.none++;
+    }
+    return c;
+  }, [edits]);
+
+  const readOnly = !sheet || !!sheet.readOnly;
+  const set = (id: string, patch: Partial<Edit>) =>
+    setEdits((all) => {
+      const cur = all[id]!;
+      const next = { ...cur, ...patch };
+      if (next.mark !== "PRESENT") next.late = false;
+      return { ...all, [id]: next };
+    });
+  const markRest = (mark: Exclude<Mark, null>) =>
+    setEdits((all) => Object.fromEntries(Object.entries(all).map(([id, e]) => [id, e.mark ? e : { ...e, mark }])));
+
+  const pickMonth = (ym: string) => {
+    setMonth(ym);
+    setDate(ym === monthOf(today) ? today : `${ym}-01`);
+  };
+  const confirmLeave = () => !dirty || window.confirm("সংরক্ষণ না করা পরিবর্তন আছে। বাদ দিয়ে এগোবেন?");
+
+  const save = async () => {
+    if (!sheet || !dirty) return;
+    setSaving(true);
+    try {
+      const r = await api<{ conflicts: unknown[]; created: boolean }>(`${ledgerApi(ledger)}/take`, {
+        body: {
+          programmeId: sheet.programme.id,
+          heldOn: sheet.date,
+          changes: changed.map((row) => {
+            const e = edits[row.memberId]!;
+            return { memberId: row.memberId, status: toStatus(e), note: e.mark ? e.note : null, expectedVersion: row.version };
+          }),
+        },
+      });
+      if (r.conflicts.length) toast.warning(`${toBnDigits(r.conflicts.length)} জনের তথ্য এর মধ্যে অন্য কেউ বদলেছেন। সর্বশেষ তথ্য দেখানো হলো, আবার দেখে নিন।`);
+      else toast.success("উপস্থিতি সংরক্ষিত হয়েছে");
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "সংরক্ষণ করা যায়নি");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const unitName = new Map(sheet?.units.map((u) => [u.id, u.name]) ?? []);
+  let serial = 0;
+  let lastUnit = "";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold">{label} উপস্থিতি</h1>
+          <p className="text-sm text-slate-600">মাস, তারিখ ও প্রোগ্রাম বেছে নিয়ে সবার উপস্থিতি দিন, তারপর নিচে সংরক্ষণ করুন।</p>
+        </div>
+        {sheet && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (!confirmLeave()) return;
+              setProgrammeId("");
+              setSheet(null);
+            }}
+          >
+            <RotateCcw className="size-4" /> নতুন উপস্থিতি
+          </Button>
+        )}
+      </div>
+
+      <Card className="grid gap-3 p-3 sm:grid-cols-3">
+        <Field label="মাস" htmlFor="ta-month">
+          <Select id="ta-month" value={month} onChange={(e) => confirmLeave() && pickMonth(e.target.value)}>
+            {months.map((ym) => (
+              <option key={ym} value={ym}>
+                {BN_MONTHS[Number(ym.slice(5, 7)) - 1]} {toBnDigits(ym.slice(0, 4))}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="তারিখ" htmlFor="ta-date">
+          <Input
+            id="ta-date"
+            type="date"
+            value={date}
+            min={`${month}-01`}
+            max={lastDay(month) < today ? lastDay(month) : today}
+            onChange={(e) => confirmLeave() && setDate(e.target.value)}
+          />
+        </Field>
+        <Field label="প্রোগ্রাম" htmlFor="ta-programme">
+          <Select id="ta-programme" value={programmeId} onChange={(e) => confirmLeave() && setProgrammeId(e.target.value)}>
+            <option value="">— প্রোগ্রাম নির্বাচন করুন —</option>
+            {(programmes ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </Card>
+
+      {programmes && programmes.length === 0 && (
+        <Alert tone="amber">
+          এখনো কোনো প্রোগ্রাম নেই।{" "}
+          <Link href={`${ledgerPath(ledger)}/programmes`} className="font-medium underline">
+            প্রোগ্রাম তালিকায়
+          </Link>{" "}
+          একবার প্রোগ্রামের নাম যোগ করুন; সেগুলো সব মাসে এখানে পাওয়া যাবে।
+        </Alert>
+      )}
+
+      {!programmeId ? (
+        <Card className="flex flex-col items-center gap-2 py-12 text-center text-sm text-slate-500">
+          <ListChecks className="size-8 text-slate-300" />
+          উপরে প্রোগ্রাম নির্বাচন করলে {label}দের তালিকা আসবে।
+        </Card>
+      ) : loading && !sheet ? (
+        <Spinner />
+      ) : sheet ? (
+        <>
+          {sheet.sessionId && !sheet.readOnly && (
+            <Alert tone="brand">এই প্রোগ্রাম ও তারিখের উপস্থিতি আগেই নেওয়া হয়েছে — এখন সংশোধন করছেন।</Alert>
+          )}
+          {sheet.readOnly === "LOCKED" && <Alert tone="amber">পুরোনো মাসের উপস্থিতি শুধু দেখা যায়, পরিবর্তন করা যায় না (ইতিহাস লক)।</Alert>}
+          {sheet.readOnly === "FUTURE" && <Alert tone="amber">আগামী তারিখের উপস্থিতি এখনো নেওয়া যায় না।</Alert>}
+
+          {sheet.rows.length === 0 ? (
+            <Card className="flex flex-col items-center gap-2 py-12 text-center text-sm text-slate-500">
+              <Users className="size-8 text-slate-300" />
+              এই তারিখে কোনো সক্রিয় {label} নেই।
+            </Card>
+          ) : (
+            <>
+              {!readOnly && (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => markRest("PRESENT")} data-testid="rest-present">
+                    <CheckCheck className="size-4" /> বাকি সবাই উপস্থিত
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => markRest("ABSENT")} data-testid="rest-absent">
+                    বাকি সবাই অনুপস্থিত
+                  </Button>
+                </div>
+              )}
+              <Card className={cn("overflow-hidden", loading && "opacity-60")}>
+                <div className="hidden grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-500 md:grid">
+                  <span>নাম</span>
+                  <span>উপস্থিতি</span>
+                  <span>লেট</span>
+                  <span>মন্তব্য</span>
+                </div>
+                <ul data-testid="take-sheet">
+                  {sheet.rows.map((r) => {
+                    serial++;
+                    const e = edits[r.memberId]!;
+                    const header = r.unitId !== lastUnit;
+                    lastUnit = r.unitId;
+                    return (
+                      <li key={r.memberId} data-testid="take-row" data-member={r.memberId}>
+                        {header && (sheet.units.length > 1 || unitName.get(r.unitId)) && (
+                          <div className="border-y border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700" data-testid="take-unit">
+                            {unitName.get(r.unitId)}
+                          </div>
+                        )}
+                        <div className="grid gap-2 border-b border-slate-100 px-3 py-2 md:grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] md:items-center md:gap-3">
+                          <span className="min-w-0">
+                            <span className="mr-1 text-sm text-slate-400">{toBnDigits(serial)}.</span>
+                            <span className="font-medium text-slate-900" data-testid="take-name">
+                              {r.name}
+                            </span>
+                          </span>
+                          <span className="flex gap-1.5" role="radiogroup" aria-label={`${r.name}: উপস্থিতি`}>
+                            {MARKS.map((m) => (
+                              <button
+                                key={m.key}
+                                type="button"
+                                role="radio"
+                                aria-checked={e.mark === m.key}
+                                disabled={readOnly}
+                                onClick={() => set(r.memberId, { mark: e.mark === m.key ? null : m.key })}
+                                className={cn("h-10 flex-1 rounded-lg border px-3 text-sm font-medium disabled:opacity-60 md:flex-none", e.mark === m.key ? m.on : m.off)}
+                                data-testid={`mark-${m.key}`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </span>
+                          <label className={cn("flex items-center gap-2 text-sm", e.mark !== "PRESENT" && "text-slate-400")}>
+                            <input
+                              type="checkbox"
+                              className="size-5 accent-amber-500"
+                              checked={e.late}
+                              disabled={readOnly || e.mark !== "PRESENT"}
+                              onChange={(ev) => set(r.memberId, { late: ev.target.checked })}
+                              aria-label={`${r.name}: লেট`}
+                              data-testid="mark-late"
+                            />
+                            <span>লেট</span>
+                          </label>
+                          <Input
+                            value={e.note}
+                            maxLength={200}
+                            disabled={readOnly || !e.mark}
+                            placeholder={e.mark ? "মন্তব্য (ঐচ্ছিক)" : "আগে উপস্থিতি দিন"}
+                            onChange={(ev) => set(r.memberId, { note: ev.target.value })}
+                            aria-label={`${r.name}: মন্তব্য`}
+                            data-testid="mark-note"
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
+
+              <div className="sticky bottom-0 z-30 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-sm text-slate-600" data-testid="take-summary">
+                    উপস্থিত {toBnDigits(counts.present)} (লেট {toBnDigits(counts.late)}) · ছুটি {toBnDigits(counts.leave)} · অনুপস্থিত {toBnDigits(counts.absent)} · বাকি {toBnDigits(counts.none)}
+                    {dirty && <span className="ml-2 font-medium text-amber-700">· সংরক্ষণ করা হয়নি</span>}
+                  </span>
+                  <Button onClick={() => void save()} disabled={readOnly || !dirty} loading={saving} data-testid="take-save">
+                    সংরক্ষণ করুন
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}

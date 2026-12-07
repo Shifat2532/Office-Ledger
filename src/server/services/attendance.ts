@@ -139,13 +139,13 @@ export function unitsDTO(tree: UnitTree) {
 // Session sheet
 // ---------------------------------------------------------------------------
 
-export type SheetRow = { memberId: string; code: string; name: string; unitId: string; status: AttendanceStatus | null; version: string | null };
+export type SheetRow = { memberId: string; code: string; name: string; unitId: string; status: AttendanceStatus | null; note: string | null; version: string | null };
 
 export async function getSheet(ctx: LedgerCtx, sessionId: string) {
   const { s, tree, allowed, own } = await getSessionScope(db, ctx, sessionId);
   const heldOn = toISODate(s.heldOn);
   const memberships = await loadMemberships(db, ctx, s.ledgerType, heldOn, heldOn, [...allowed]);
-  const att = await db.attendance.findMany({ where: { sessionId: s.id }, select: { memberId: true, status: true, version: true } });
+  const att = await db.attendance.findMany({ where: { sessionId: s.id }, select: { memberId: true, status: true, note: true, version: true } });
   const byMember = new Map(att.map((a) => [a.memberId, a]));
   const order = new Map(tree.ordered.map((u, i) => [u.id, i]));
   const rows: SheetRow[] = [];
@@ -153,7 +153,7 @@ export async function getSheet(ctx: LedgerCtx, sessionId: string) {
     const unitId = unitOn(m, heldOn, allowed);
     if (!unitId) continue;
     const a = byMember.get(m.id);
-    rows.push({ memberId: m.id, code: m.code, name: m.name, unitId, status: a?.status ?? null, version: a ? a.version.toString() : null });
+    rows.push({ memberId: m.id, code: m.code, name: m.name, unitId, status: a?.status ?? null, note: a?.note ?? null, version: a ? a.version.toString() : null });
   }
   const byId = new Map(memberships.map((m) => [m.id, m]));
   rows.sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(byId.get(a.memberId)!, byId.get(b.memberId)!));
@@ -190,10 +190,17 @@ const changeSchema = z.object({
   status: z.enum(STATUSES).nullable(),
   /** Version the client last saw; null when it saw the cell unmarked. */
   expectedVersion: z.string().regex(/^\d+$/).nullable(),
+  /** Comment (মন্তব্য). Omitted = keep the stored one; empty = remove it. */
+  note: z
+    .string()
+    .nullish()
+    .transform((s) => (s == null ? s : s.trim() || null))
+    .refine((s) => s == null || s.length <= 200, "মন্তব্য সর্বোচ্চ ২০০ অক্ষরের হতে পারে"),
 });
 const saveSchema = z.object({ changes: z.array(changeSchema).min(1, "কোনো পরিবর্তন নেই").max(1000, "একবারে সর্বোচ্চ ১০০০টি পরিবর্তন") });
 
-export type CellState = { memberId: string; status: AttendanceStatus | null; version: string | null };
+export type CellState = { memberId: string; status: AttendanceStatus | null; note?: string | null; version: string | null };
+export type AttendanceChange = z.output<typeof changeSchema>;
 
 /**
  * Applies status changes. Each change carries the version the client saw; if the
@@ -204,11 +211,20 @@ export type CellState = { memberId: string; status: AttendanceStatus | null; ver
  */
 export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: unknown) {
   const { changes } = parse(saveSchema, input);
+  return db.$transaction((tx) => applyChanges(tx, ctx, sessionId, changes), { timeout: 60_000 });
+}
+
+/** Validates the changes of one save (used by the old sheet and the new attendance page). */
+export function parseChanges(input: unknown): AttendanceChange[] {
+  return parse(saveSchema, input).changes;
+}
+
+/** Applies validated changes inside the caller's transaction (see saveAttendance). */
+export async function applyChanges(tx: Tx, ctx: LedgerCtx, sessionId: string, changes: AttendanceChange[]) {
   const ids = changes.map((c) => c.memberId);
   if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "একই ব্যক্তির একাধিক পরিবর্তন একসাথে পাঠানো যায় না");
-
-  return db.$transaction(
-    async (tx) => {
+  {
+    {
       const { s, allowed } = await getSessionScope(tx, ctx, sessionId);
       const heldOn = toISODate(s.heldOn);
       if (heldOn > todayISO()) throw new AppError("CONFLICT", "আগামী তারিখের সেশনে এখনো উপস্থিতি নেওয়া যায় না");
@@ -234,8 +250,8 @@ export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: u
 
       // Attribute trigger-written history to this user (transaction-local).
       await tx.$queryRaw`SELECT set_config('app.user_id', ${ctx.userId}, true)`;
-      const locked = await tx.$queryRaw<{ memberId: string; status: AttendanceStatus; version: bigint }[]>`
-        SELECT "memberId", status, version FROM "attendance"
+      const locked = await tx.$queryRaw<{ memberId: string; status: AttendanceStatus; note: string | null; version: bigint }[]>`
+        SELECT "memberId", status, note, version FROM "attendance"
         WHERE "sessionId" = ${s.id}::uuid AND "memberId" = ANY(${ids}::uuid[]) FOR UPDATE`;
       const current = new Map(locked.map((r) => [r.memberId, r]));
 
@@ -246,9 +262,10 @@ export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: u
         const cur = current.get(c.memberId);
         const curVersion = cur ? cur.version.toString() : null;
         if (curVersion !== c.expectedVersion) {
-          conflicts.push({ memberId: c.memberId, status: cur?.status ?? null, version: curVersion });
+          conflicts.push({ memberId: c.memberId, status: cur?.status ?? null, note: cur?.note ?? null, version: curVersion });
           continue;
         }
+        const note = c.note === undefined ? (cur?.note ?? null) : c.note;
         if (c.status === null) {
           if (cur) {
             await tx.$executeRaw`DELETE FROM "attendance" WHERE "sessionId" = ${s.id}::uuid AND "memberId" = ${c.memberId}::uuid`;
@@ -258,21 +275,21 @@ export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: u
           continue;
         }
         if (cur) {
-          if (cur.status === c.status) {
+          if (cur.status === c.status && (cur.note ?? null) === note) {
             counts.unchanged++;
-            applied.push({ memberId: c.memberId, status: cur.status, version: curVersion });
+            applied.push({ memberId: c.memberId, status: cur.status, note, version: curVersion });
             continue;
           }
           const [r] = await tx.$queryRaw<{ version: bigint }[]>`
-            UPDATE "attendance" SET status = ${c.status}::"AttendanceStatus", version = nextval('attendance_version_seq'),
+            UPDATE "attendance" SET status = ${c.status}::"AttendanceStatus", note = ${note}, version = nextval('attendance_version_seq'),
               "updatedById" = ${ctx.userId}::uuid, "updatedAt" = now()
             WHERE "sessionId" = ${s.id}::uuid AND "memberId" = ${c.memberId}::uuid RETURNING version`;
-          applied.push({ memberId: c.memberId, status: c.status, version: r!.version.toString() });
+          applied.push({ memberId: c.memberId, status: c.status, note, version: r!.version.toString() });
           counts.set++;
         } else {
           const r = await tx.$queryRaw<{ version: bigint }[]>`
-            INSERT INTO "attendance" (id, "sessionId", "memberId", status, "orgUnitIdSnapshot", "recordedById", "updatedById", "createdAt", "updatedAt")
-            VALUES (gen_random_uuid(), ${s.id}::uuid, ${c.memberId}::uuid, ${c.status}::"AttendanceStatus", ${unitOf.get(c.memberId)!}::uuid,
+            INSERT INTO "attendance" (id, "sessionId", "memberId", status, note, "orgUnitIdSnapshot", "recordedById", "updatedById", "createdAt", "updatedAt")
+            VALUES (gen_random_uuid(), ${s.id}::uuid, ${c.memberId}::uuid, ${c.status}::"AttendanceStatus", ${note}, ${unitOf.get(c.memberId)!}::uuid,
                     ${ctx.userId}::uuid, ${ctx.userId}::uuid, now(), now())
             ON CONFLICT ("sessionId", "memberId") DO NOTHING RETURNING version`;
           if (!r.length) {
@@ -281,7 +298,7 @@ export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: u
             conflicts.push({ memberId: c.memberId, status: now?.status ?? null, version: now ? now.version.toString() : null });
             continue;
           }
-          applied.push({ memberId: c.memberId, status: c.status, version: r[0]!.version.toString() });
+          applied.push({ memberId: c.memberId, status: c.status, note, version: r[0]!.version.toString() });
           counts.set++;
         }
       }
@@ -291,9 +308,8 @@ export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: u
         });
       }
       return { applied, conflicts };
-    },
-    { timeout: 60_000 },
-  );
+    }
+  }
 }
 
 /** Change history of one cell, newest first. */

@@ -1,0 +1,123 @@
+// "উপস্থিতি নিন" page browser E2E. Usage: BASE_URL=http://localhost:3000 node e2e/take.e2e.cjs
+// Requires a running production server (ALLOW_SIGNUP=true) and Playwright with Chromium.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const S = __dirname + '/.output/';
+fs.mkdirSync(S, { recursive: true });
+const base = process.env.BASE_URL || 'http://localhost:3000';
+const user = 'tk' + Date.now().toString(36);
+const log = (...a) => console.log('•', ...a);
+function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
+const [Y, M] = today.split('-').map(Number);
+
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } });
+  const p = await ctx.newPage();
+  const errors = [];
+  let dialogs = 0;
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  p.on('dialog', (d) => { dialogs++; d.dismiss(); });
+  const H = { headers: { origin: base } };
+
+  // ---- account, two সাথী units, five people, one programme (API)
+  let r = await p.request.post(base + '/api/auth/signup', { ...H, data: { level: 'SHAKHA', rootName: 'উপস্থিতি পরীক্ষা', username: user, password: 'secret123', confirmPassword: 'secret123', children: [] } });
+  assert(r.status() === 201, 'account created');
+  const root = (await (await p.request.get(base + '/api/org/units')).json()).units.find((u) => !u.parentId);
+  const units = (await (await p.request.post(base + '/api/org/units', { ...H, data: { parentId: root.id, names: ['উত্তর ইউনিট', 'দক্ষিণ ইউনিট'], ledgerType: 'SATHI' } })).json()).units;
+  const people = [['আব্দুল্লাহ', 0], ['হাসান', 0], ['বিদ্যুৎ', 0], ['তানভীর', 1], ['নাফিস', 1]];
+  for (const [name, u] of people) await p.request.post(base + '/api/ledgers/sathi/members', { ...H, data: { orgUnitId: units[u].id, name } });
+  await p.request.post(base + '/api/ledgers/sathi/programmes', { ...H, data: { name: 'সাপ্তাহিক বৈঠক' } });
+
+  // ---- clicking the ledger opens attendance taking directly
+  await p.goto(base + '/dashboard'); await p.waitForLoadState('networkidle');
+  await p.locator('aside nav a', { hasText: 'সাথী লেজার' }).first().click();
+  await p.waitForURL(/\/ledger\/sathi$/);
+  await p.waitForSelector('h1:has-text("সাথী উপস্থিতি")');
+  assert(true, 'ledger link opens the attendance page');
+  assert(await p.inputValue('#ta-date') === today && await p.inputValue('#ta-month') === today.slice(0, 7) && await p.inputValue('#ta-programme') === '', 'defaults: current month, today, no programme yet');
+
+  // ---- pick the programme → people grouped by unit
+  await p.selectOption('#ta-programme', { label: 'সাপ্তাহিক বৈঠক' });
+  await p.waitForSelector('[data-testid=take-row]');
+  const names = await p.locator('[data-testid=take-name]').allTextContents();
+  assert(JSON.stringify(names) === JSON.stringify(people.map((x) => x[0])), `people listed in order (${names.join(', ')})`);
+  const unitHeads = await p.locator('[data-testid=take-unit]').allTextContents();
+  assert(JSON.stringify(unitHeads) === JSON.stringify(['উত্তর ইউনিট', 'দক্ষিণ ইউনিট']), 'grouped under their units');
+  assert(await p.isDisabled('[data-testid=take-save]'), 'nothing to save yet');
+
+  // ---- mark: উপস্থিত + লেট + মন্তব্য, ছুটি + মন্তব্য, অনুপস্থিত, then the rest উপস্থিত
+  const row = (i) => p.locator('[data-testid=take-row]').nth(i);
+  assert(await row(0).locator('[data-testid=mark-late]').isDisabled(), 'লেট is off until উপস্থিত');
+  await row(0).locator('[data-testid=mark-PRESENT]').click();
+  await row(0).locator('[data-testid=mark-late]').check();
+  await row(0).locator('[data-testid=mark-note]').fill('১০ মিনিট দেরি');
+  await row(1).locator('[data-testid=mark-LEAVE]').click();
+  await row(1).locator('[data-testid=mark-note]').fill('অসুস্থ');
+  await row(2).locator('[data-testid=mark-ABSENT]').click();
+  await p.click('[data-testid=rest-present]');
+  const summary = await p.textContent('[data-testid=take-summary]');
+  assert(summary.includes('উপস্থিত ৩ (লেট ১)') && summary.includes('ছুটি ১') && summary.includes('অনুপস্থিত ১') && summary.includes('বাকি ০') && summary.includes('সংরক্ষণ করা হয়নি'), `summary counts (${summary.replace(/\s+/g, ' ')})`);
+  await row(2).locator('[data-testid=mark-PRESENT]').click();
+  await row(2).locator('[data-testid=mark-late]').check();
+  await row(2).locator('[data-testid=mark-ABSENT]').click();
+  assert(!(await row(2).locator('[data-testid=mark-late]').isChecked()), 'লেট is cleared when not উপস্থিত');
+
+  // ---- unsaved changes: switching programme asks first
+  await p.selectOption('#ta-month', { index: 1 }).catch(() => {});
+  assert(dialogs >= 1 && await p.inputValue('#ta-month') === today.slice(0, 7), 'leaving with unsaved changes asks (and stays when declined)');
+  await p.screenshot({ path: S + 'take-desktop.png', fullPage: true });
+
+  // ---- save
+  await p.click('[data-testid=take-save]');
+  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে');
+  assert(await p.isDisabled('[data-testid=take-save]'), 'saved (nothing left to save)');
+
+  // ---- open again: a fresh selection; the same programme + date opens the saved marks
+  await p.reload(); await p.waitForSelector('#ta-programme');
+  assert(await p.inputValue('#ta-programme') === '', 'reopening starts a new selection');
+  await p.selectOption('#ta-programme', { label: 'সাপ্তাহিক বৈঠক' });
+  await p.waitForSelector('text=আগেই নেওয়া হয়েছে');
+  assert(true, 'same programme + date opens the saved attendance for correction');
+  assert(await row(0).locator('[data-testid=mark-PRESENT]').getAttribute('aria-checked') === 'true' && await row(0).locator('[data-testid=mark-late]').isChecked() && await row(0).locator('[data-testid=mark-note]').inputValue() === '১০ মিনিট দেরি', 'উপস্থিত + লেট + মন্তব্য kept');
+  assert(await row(1).locator('[data-testid=mark-LEAVE]').getAttribute('aria-checked') === 'true' && await row(1).locator('[data-testid=mark-note]').inputValue() === 'অসুস্থ', 'ছুটি + মন্তব্য kept');
+  assert(await row(2).locator('[data-testid=mark-ABSENT]').getAttribute('aria-checked') === 'true', 'অনুপস্থিত kept');
+
+  // ---- correction: one change only
+  await row(4).locator('[data-testid=mark-LEAVE]').click();
+  await p.click('[data-testid=take-save]');
+  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');
+  const rep = await (await p.request.get(base + `/api/ledgers/sathi/reports/monthly?year=${Y}&month=${M}`)).json();
+  assert(rep.summary.present === 2 && rep.summary.late === 1 && rep.summary.leave === 2 && rep.summary.absent === 1, `report counts (P ${rep.summary.present}, লেট ${rep.summary.late}, ছুটি ${rep.summary.leave}, অ ${rep.summary.absent})`);
+
+  // ---- previous month: read-only
+  await p.selectOption('#ta-month', { index: 1 });
+  await p.waitForSelector('text=পুরোনো মাসের উপস্থিতি শুধু দেখা যায়');
+  assert(await p.inputValue('#ta-date') === `${(await p.inputValue('#ta-month'))}-01`, 'previous month: date moves to that month');
+  await p.waitForSelector('text=এই তারিখে কোনো সক্রিয়');
+  assert(await p.locator('[data-testid=take-save]').count() === 0 && await p.locator('[data-testid=rest-present]').count() === 0, 'previous month: read-only, and people added this month are not listed there');
+
+  // ---- phone width
+  const phone = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.addCookies(await ctx.cookies());
+  const ph = await phone.newPage();
+  ph.on('pageerror', (e) => errors.push(e.message));
+  await ph.goto(base + '/ledger/sathi'); await ph.waitForSelector('#ta-programme');
+  await ph.selectOption('#ta-programme', { label: 'সাপ্তাহিক বৈঠক' });
+  await ph.waitForSelector('[data-testid=take-row]');
+  const sw = await ph.evaluate(() => document.documentElement.scrollWidth);
+  assert(sw <= 390, `no horizontal scroll at 390 px (${sw})`);
+  const bh = (await ph.locator('[data-testid=mark-PRESENT]').first().boundingBox()).height;
+  assert(bh >= 40, `buttons are finger-sized (${Math.round(bh)} px)`);
+  await ph.locator('[data-testid=mark-ABSENT]').nth(3).tap();
+  const save = await ph.locator('[data-testid=take-save]').boundingBox();
+  assert(save && save.y + save.height <= 844 + 1, 'save button visible on a phone');
+  await ph.screenshot({ path: S + 'take-390.png' });
+  await phone.close();
+
+  assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+  await b.close();
+  console.log('\nTAKE E2E: ALL PASSED');
+})().catch((e) => { console.error(e); process.exit(1); });

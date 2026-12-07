@@ -242,3 +242,34 @@ Test notation:
 |---|---|
 | `tests/ledger-units.test.ts` | ✅ 6 / 6. Covers per-ledger names, sub-unit and ledger-change refusals (app and DB), wrong-ledger placement refused (app and DB), ledger-only lists and reports, unit reorder, and the old shared-name rule |
 | Full regression | ✅ Vitest 164 + 6 skipped, and 170/170 as `ledger_app`. E2E: foundation 32 (new sign-up and units page; the older tree is tested on an API-created account), ledger 26, programmes 22, attendance 27, reports 33, print 30, order 24, responsive 105/105, security 23 |
+
+## New attendance page (step ঘ of the redesign)
+
+- **Migration `20261209090000_attendance_note`:**
+  - Adds the nullable column `attendance."note"`, a comment of up to 200 characters.
+  - Adds CHECK `attendance_note_length`.
+  - No data is updated, and existing rows keep `note = NULL`.
+- **App:**
+  - Clicking a ledger (menu or dashboard) opens `/ledger/{ledger}`, the attendance page. At the top are:
+    - month: the current month by default, plus the last 12 months
+    - date: today by default
+    - programme: the ledger's active programmes, chosen once and listed every month
+  - People are grouped under their unit headings, in the manual order. Each row has:
+    - উপস্থিত / ছুটি / অনুপস্থিত
+    - লেট: a tick that works only with উপস্থিত and is stored as the old `LATE` status, so reports count it as present + late, as before
+    - মন্তব্য: a comment
+  - Bulk buttons "বাকি সবাই উপস্থিত / অনুপস্থিত".
+  - Sticky summary and Save button at the bottom.
+  - Reopening the page starts a fresh selection. Choosing a programme + date that was already taken opens that session for correction, and only changed rows are saved.
+  - The session is created on the first Save, in the same transaction, so opening the page never leaves empty sessions.
+  - The usual rules still apply:
+    - future dates are refused
+    - past months are read-only (history lock)
+    - a person is listed only from the month they joined
+    - concurrent edits are reported as conflicts instead of being overwritten
+- **Schema fingerprint after this migration:** 181 lines, md5 `fa457ec48c03fa2024d0d09c8a744b06`. Counts: 66 con, 8 enum, 11 func, 58 idx, 7 mig, 3 seq, 18 table, 10 trigger. The only differences from the previous fingerprint are the CHECK constraint and the migration row.
+
+| Check | Result |
+|---|---|
+| `tests/take-attendance.test.ts` | ✅ 4 / 4. Covers the roster by unit with nothing created, first save creates the session, notes, the same programme + date reusing the session, stale-edit conflicts, future / locked / wrong-ledger refusals, and the DB refusing notes over 200 characters |
+| `e2e/take.e2e.cjs` | ✅ 26 / 26. Covers the ledger link, defaults, grouping, উপস্থিত + লেট + মন্তব্য, ছুটি + মন্তব্য, the unsaved-change prompt, save, reopen and correction, report counts, previous month read-only, and at 390 px: no sideways scroll, 40 px buttons, Save visible |
