@@ -195,3 +195,27 @@ Test notation:
 |---|---|
 | `tests/print-layout.test.ts` | ✅ 3 / 3: print text = preview, escaping, A4 landscape, font, repeated header, toolbar hidden in print, CSP hash, no page limit, audit |
 | `e2e/print.e2e.cjs` (`npm run e2e:print`) | ✅ 30 checks, including a browser-made PDF (A4 landscape, 3 pages, Bangla font embedded, "Page n of N", header repeated, all rows, no toolbar), phone width, 401 without login |
+
+## Manual list order (drag to reorder)
+
+- **Migration `20261207090000_member_sort_order`:** additive only. It adds `members."sortOrder"` (INTEGER NOT NULL DEFAULT 0) and an index `(accountId, ledgerType, sortOrder)`. No existing row is updated.
+- **Display order:** list, attendance sheet, monthly and multi-month reports, print, PDF and Excel all use unit order, then `sortOrder`, then the name. Rows that existed before the migration all have 0, so they keep the old name order until someone arranges the list.
+- **New positions:**
+  - People added afterwards go to the end of the list.
+  - Re-activation returns a person to their previous position.
+  - A ledger change puts the person at the end of the new ledger.
+- **Arranging:** `/ledger/<ledger>/order`, via `GET` / `PUT /api/ledgers/<ledger>/members/order`.
+  - Ways to move a person: drag with mouse or finger, the ▲/▼ buttons, or the arrow keys.
+  - Nothing is stored until "ক্রম সংরক্ষণ করুন".
+  - A save rewrites only `sortOrder`. `updatedAt`, dates, status and attendance stay the same.
+  - Each save is audited as `member.reorder`.
+  - Only active people in the caller's scope can be arranged. Their positions are exchanged among the slots they already hold, so everyone else keeps their place.
+- **Neon / VPS schema fingerprint after this migration:** 173 lines, md5 `cbb4e6f61d89a6db005097ef8a3f17e0`. This uses the owner-agnostic query, without NOT-NULL rows and without the extension version. Counts: 65 con, 8 enum, 9 func, 57 idx, 5 mig, 3 seq, 18 table, 8 trigger.
+
+| Check | Result |
+|---|---|
+| `tests/member-order.test.ts` | ✅ 4 / 4. Covers new-at-end, legacy name order, list/sheet/report/HTML order, nothing else changed, subset arrange, refusals (duplicate, foreign, wrong ledger, out of scope), re-activation and ledger change |
+| `e2e/order.e2e.cjs` (`npm run e2e:order`) | ✅ 24 checks. Covers mouse drag, finger drag (touch events), ▲/▼, arrow keys, cancel, save and reload, the same order in list/sheet/report/print, 390 px layout, login required, CSRF |
+| Full regression | ✅ Vitest 158 + 6 skipped, and 164/164 as `ledger_app`. E2E: foundation 25, ledger 26, programmes 22, attendance 27, reports 33, print 30, order 24, responsive 105/105, security 23. Integrity OK |
+
+`e2e/ledger.e2e.cjs` now picks the bulk-edit people by ID/name instead of "the first two rows", because the list now follows the manual order.

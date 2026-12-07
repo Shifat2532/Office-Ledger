@@ -136,9 +136,16 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.waitForSelector('text=মোট ৩৪ জন');
   await p.screenshot({ path: S + 'members-list.png', fullPage: true });
 
-  // ---- bulk edit + bulk transfer (first two on page 1 in unit order)
-  const boxes = p.locator('tbody input[type=checkbox]');
-  await boxes.nth(0).check(); await boxes.nth(1).check();
+  // ---- bulk edit + bulk transfer: M-00001 and one other person (not M-00002, who is
+  // promoted below, and not বিদ্যুৎ আলী, who is deactivated below: neither works on the day of a
+  // transfer). Chosen by ID/name, not
+  // by row position: the list follows the manual order (people in the order they were added).
+  const rows = p.locator('tbody tr');
+  const pick = async () => {
+    await rows.filter({ hasText: 'M-00001' }).locator('input[type=checkbox]').check();
+    await rows.filter({ hasNotText: 'M-00001' }).filter({ hasNotText: 'M-00002' }).filter({ hasNotText: 'বিদ্যুৎ' }).first().locator('input[type=checkbox]').check();
+  };
+  await pick();
   await p.waitForSelector('text=২ জন নির্বাচিত');
   await p.click('button:has-text("একসাথে সম্পাদনা")');
   await p.check('text=Department পরিবর্তন করুন');
@@ -146,7 +153,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
   await p.waitForSelector('td >> text=বাল্ক-বিভাগ');
   assert(await p.locator('td:text-is("বাল্ক-বিভাগ")').count() === 2, 'bulk edit updated 2');
-  await boxes.nth(0).check(); await boxes.nth(1).check();
+  await pick();
   await p.click('button:has-text("ইউনিট পরিবর্তন")');
   await p.selectOption('#tr-unit', { label: '   শহিদুল হল (উপশাখা)' });
   await p.click('role=dialog >> button:has-text("পরিবর্তন করুন")');

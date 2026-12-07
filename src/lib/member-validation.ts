@@ -100,3 +100,6 @@ export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(200).optional().default(25),
 });
+
+/** New display order: member ids, top to bottom. */
+export const reorderSchema = z.object({ ids: z.array(z.string().uuid("অবৈধ আইডি")).min(1, "তালিকা খালি").max(20000) });

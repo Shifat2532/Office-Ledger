@@ -51,10 +51,17 @@ export type Membership = {
   code: string;
   name: string;
   nameKey: string;
+  /** Manual order within the ledger (0 = not yet arranged; ties fall back to the name). */
+  sortOrder: number;
   joiningDate: string;
   leftDate: string | null;
   assignments: { unitId: string; from: string; to: string | null }[];
 };
+
+/** Display order of people inside one unit: manual order, then name, then code. */
+export function byManualOrder(a: { sortOrder: number; nameKey: string; code: string }, b: { sortOrder: number; nameKey: string; code: string }) {
+  return a.sortOrder - b.sortOrder || collator.compare(a.nameKey, b.nameKey) || a.code.localeCompare(b.code);
+}
 
 export async function loadMemberships(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, from: string, to: string, unitIds: string[], memberIds?: string[]) {
   const rows = await tx.member.findMany({
@@ -79,6 +86,7 @@ export async function loadMemberships(tx: Tx, ctx: LedgerCtx, ledger: LedgerType
     code: m.person.code,
     name: m.person.name,
     nameKey: m.person.nameNormalized,
+    sortOrder: m.sortOrder,
     joiningDate: toISODate(m.joiningDate),
     leftDate: m.leftDate ? toISODate(m.leftDate) : null,
     assignments: m.assignments.map((a) => ({ unitId: a.orgUnitId, from: toISODate(a.effectiveFrom), to: a.effectiveTo ? toISODate(a.effectiveTo) : null })),
@@ -147,8 +155,8 @@ export async function getSheet(ctx: LedgerCtx, sessionId: string) {
     const a = byMember.get(m.id);
     rows.push({ memberId: m.id, code: m.code, name: m.name, unitId, status: a?.status ?? null, version: a ? a.version.toString() : null });
   }
-  const key = new Map(memberships.map((m) => [m.id, m.nameKey]));
-  rows.sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || collator.compare(key.get(a.memberId)!, key.get(b.memberId)!) || a.code.localeCompare(b.code));
+  const byId = new Map(memberships.map((m) => [m.id, m]));
+  rows.sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(byId.get(a.memberId)!, byId.get(b.memberId)!));
   const reason = readOnlyReason(heldOn);
   const account = await db.account.findUniqueOrThrow({ where: { id: ctx.accountId }, select: { name: true } });
   return {

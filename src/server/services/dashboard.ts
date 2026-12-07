@@ -25,6 +25,7 @@ const ACTION_LABEL: Record<string, string> = {
   "member.reactivate": "পুনরায় সক্রিয়",
   "member.promote": "পদোন্নতি",
   "member.change_ledger": "স্তর পরিবর্তন",
+  "member.reorder": "তালিকার ক্রম পরিবর্তন",
   "import.confirm": "Excel Import সম্পন্ন",
   "programme.create": "নতুন প্রোগ্রাম",
   "programme.update": "প্রোগ্রাম সংশোধন",

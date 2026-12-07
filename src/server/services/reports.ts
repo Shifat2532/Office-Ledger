@@ -8,7 +8,7 @@ import { loadUnitTree } from "./unit-tree";
 import { isLockedDate } from "./history-policy";
 import { programmeVisibility } from "./programmes";
 import { monthRange } from "./sessions";
-import { collator, countStatuses, loadMemberships, unitOn, unitsDTO, type Counts } from "./attendance";
+import { byManualOrder, countStatuses, loadMemberships, unitOn, unitsDTO, type Counts } from "./attendance";
 import { toDate, toISODate, todayISO } from "@/lib/dates";
 
 /*
@@ -135,7 +135,7 @@ export async function buildMatrix(
     }
   }
 
-  type Row = Omit<MatrixRow, "totals"> & { nameKey: string; lastSeen: string };
+  type Row = Omit<MatrixRow, "totals"> & { nameKey: string; sortOrder: number; lastSeen: string };
   const rows = new Map<string, Row>();
   for (const m of memberships) {
     // Group under the unit held on the last active day inside the selected months.
@@ -147,9 +147,11 @@ export async function buildMatrix(
       m.assignments.filter((a) => scopeSet.has(a.unitId) && a.from <= lastDay).sort((a, b) => b.from.localeCompare(a.from))[0]?.unitId;
     if (!unit) continue;
     const existing = rows.get(m.personId);
-    const row: Row = existing ?? { personId: m.personId, memberIds: [], code: m.code, name: m.name, nameKey: m.nameKey, unitId: unit, cells: sessions.map(() => null), lastSeen: "" };
+    const row: Row = existing ?? { personId: m.personId, memberIds: [], code: m.code, name: m.name, nameKey: m.nameKey, sortOrder: m.sortOrder, unitId: unit, cells: sessions.map(() => null), lastSeen: "" };
     if (lastDay >= row.lastSeen) {
+      // Unit and position follow the person's latest membership in the range.
       row.unitId = unit;
+      row.sortOrder = m.sortOrder;
       row.lastSeen = lastDay;
     }
     row.memberIds.push(m.id);
@@ -164,7 +166,7 @@ export async function buildMatrix(
   const order = new Map(tree.ordered.map((u, i) => [u.id, i]));
   const list = [...rows.values()]
     .filter((r) => rowUnits.has(r.unitId))
-    .sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || collator.compare(a.nameKey, b.nameKey) || a.code.localeCompare(b.code));
+    .sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(a, b));
 
   const asStatus = (c: Cell): AttendanceStatus | null => (c === "U" ? null : (c as AttendanceStatus));
   const applicable = (c: Cell) => c !== null && c !== "F";

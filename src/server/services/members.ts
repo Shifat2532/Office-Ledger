@@ -6,6 +6,7 @@ import { parse } from "../validate";
 import { assertLedgerAllowed, type LedgerCtx } from "./scope";
 import { loadUnitTree, type UnitTree } from "./unit-tree";
 import { assertNoHistoryImpact, assertNotFuture } from "./history-guard";
+import { byManualOrder } from "./attendance";
 import {
   bulkCreateSchema,
   bulkDeactivateSchema,
@@ -16,6 +17,7 @@ import {
   deactivateSchema,
   listQuerySchema,
   reactivateSchema,
+  reorderSchema,
   transferSchema,
   updateMemberSchema,
 } from "@/lib/member-validation";
@@ -121,6 +123,12 @@ async function allocateCodes(tx: Tx, accountId: string, n: number): Promise<{ se
     const seq = last - n + 1 + i;
     return { seq, code: `M-${String(seq).padStart(5, "0")}` };
   });
+}
+
+/** Position for a newly added membership: after everyone already in the ledger. */
+async function nextSortOrder(tx: Tx, accountId: string, ledger: LedgerType): Promise<number> {
+  const r = await tx.member.aggregate({ where: { accountId, ledgerType: ledger }, _max: { sortOrder: true } });
+  return (r._max.sortOrder ?? 0) + 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -257,7 +265,7 @@ async function searchMembers(ctx: LedgerCtx, ledger: LedgerType, rawQuery: unkno
         ? Prisma.sql`p.seq`
         : q.sort === "joiningDate"
           ? Prisma.sql`m."joiningDate", p."nameNormalized"`
-          : Prisma.sql`u.pos, p."nameNormalized", p.seq`;
+          : Prisma.sql`u.pos, m."sortOrder", p."nameNormalized", p.seq`;
 
   // Unit filter + tree order come in as one array joined via unnest(), so the
   // uuid[] cast runs once (a per-row cast made PostgreSQL's generic plan — used
@@ -372,6 +380,7 @@ export type CleanCreate = {
 
 export async function insertMembers(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, rows: CleanCreate[]) {
   const codes = await allocateCodes(tx, ctx.accountId, rows.length);
+  const firstPos = await nextSortOrder(tx, ctx.accountId, ledger);
   const created: { id: string; code: string; name: string }[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
@@ -394,6 +403,7 @@ export async function insertMembers(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, 
         personId: person.id,
         ledgerType: ledger,
         joiningDate: toDate(r.joiningDate),
+        sortOrder: firstPos + i,
         assignments: { create: { orgUnitId: r.orgUnitId, effectiveFrom: toDate(r.joiningDate) } },
       },
     });
@@ -746,6 +756,7 @@ export async function reactivateMember(ctx: LedgerCtx, memberId: string, input: 
         personId: m.personId,
         ledgerType: m.ledgerType,
         joiningDate: toDate(joiningDate),
+        sortOrder: m.sortOrder, // back at the previous position in the list
         assignments: { create: { orgUnitId, effectiveFrom: toDate(joiningDate) } },
       },
     });
@@ -779,6 +790,7 @@ export async function changeLedger(ctx: LedgerCtx, memberId: string, input: unkn
         personId: m.personId,
         ledgerType: toLedger,
         joiningDate: toDate(effectiveDate),
+        sortOrder: await nextSortOrder(tx, ctx.accountId, toLedger),
         promotedFromId: m.id,
         assignments: { create: { orgUnitId: targetUnit, effectiveFrom: toDate(effectiveDate) } },
       },
@@ -788,5 +800,73 @@ export async function changeLedger(ctx: LedgerCtx, memberId: string, input: unkn
       after: { memberId: next.id, ledger: toLedger, effectiveDate, unitId: targetUnit, reason },
     });
     return getMemberTx(tx, ctx, tree, next.id);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Manual order (drag to reorder)
+// ---------------------------------------------------------------------------
+
+export type OrderItem = { id: string; code: string; name: string; unitId: string };
+
+/** Active people of a ledger in the caller's scope, in display order (unit, then manual order). */
+export async function getMemberOrder(ctx: LedgerCtx, ledger: LedgerType) {
+  assertLedgerAllowed(ctx, ledger);
+  const tree = await loadUnitTree(db, ctx);
+  const rows = await db.member.findMany({
+    where: { accountId: ctx.accountId, ledgerType: ledger, status: "ACTIVE" },
+    select: { id: true, sortOrder: true, person: { select: { code: true, name: true, nameNormalized: true } }, assignments: { orderBy: { effectiveFrom: "desc" }, take: 1, select: { orgUnitId: true } } },
+  });
+  const pos = new Map(tree.ordered.map((u, i) => [u.id, i]));
+  const items = rows
+    .filter((m) => m.assignments[0] && pos.has(m.assignments[0].orgUnitId))
+    .map((m) => ({ id: m.id, code: m.person.code, name: m.person.name, nameKey: m.person.nameNormalized, sortOrder: m.sortOrder, unitId: m.assignments[0]!.orgUnitId }))
+    .sort((a, b) => pos.get(a.unitId)! - pos.get(b.unitId)! || byManualOrder(a, b));
+  const used = new Set(items.map((i) => i.unitId));
+  return {
+    units: tree.ordered.filter((u) => used.has(u.id)).map((u) => ({ id: u.id, path: u.path })),
+    items: items.map<OrderItem>(({ id, code, name, unitId }) => ({ id, code, name, unitId })),
+  };
+}
+
+/**
+ * Saves a new order for some of the ledger's people (the active ones the caller may
+ * see). Their positions are swapped among the slots they already occupy in the whole
+ * ledger, so everyone else keeps their place; then the full ledger gets explicit
+ * positions 1..n. Only the display order changes: no attendance, history or dates.
+ */
+export async function reorderMembers(ctx: LedgerCtx, ledger: LedgerType, input: unknown) {
+  assertLedgerAllowed(ctx, ledger);
+  const { ids } = parse(reorderSchema, input);
+  if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "তালিকায় একই জন একাধিকবার আছে");
+  return db.$transaction(async (tx) => {
+    // One reorder per ledger at a time.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`member-order:${ctx.accountId}:${ledger}`}))`;
+    const tree = await loadUnitTree(tx, ctx);
+    const all = await tx.member.findMany({
+      where: { accountId: ctx.accountId, ledgerType: ledger },
+      select: { id: true, status: true, sortOrder: true, person: { select: { code: true, nameNormalized: true } }, assignments: { orderBy: { effectiveFrom: "desc" }, take: 1, select: { orgUnitId: true } } },
+    });
+    const allowed = new Set(
+      all.filter((m) => m.status === "ACTIVE" && m.assignments[0] && tree.byId.has(m.assignments[0].orgUnitId)).map((m) => m.id),
+    );
+    if (ids.some((id) => !allowed.has(id))) throw new AppError("NOT_FOUND", "তালিকার কিছু জনশক্তি পাওয়া যায়নি বা আপনার আওতার বাইরে");
+    const current = all
+      .map((m) => ({ id: m.id, sortOrder: m.sortOrder, nameKey: m.person.nameNormalized, code: m.person.code }))
+      .sort(byManualOrder);
+    const want = new Set(ids);
+    const next = current.map((m) => m.id);
+    let k = 0;
+    for (let i = 0; i < next.length; i++) if (want.has(next[i]!)) next[i] = ids[k++]!;
+    const old = new Map(current.map((m) => [m.id, m.sortOrder]));
+    const changed = next.map((id, i) => ({ id, pos: i + 1 })).filter((c) => old.get(c.id) !== c.pos);
+    if (changed.length) {
+      await tx.$executeRaw`
+        UPDATE "members" m SET "sortOrder" = v.pos
+        FROM unnest(${changed.map((c) => c.id)}::uuid[], ${changed.map((c) => c.pos)}::int[]) AS v(id, pos)
+        WHERE m.id = v.id AND m."accountId" = ${ctx.accountId}::uuid`;
+    }
+    await audit(tx, ctx, "member.reorder", "ledger", ledger, { after: { ledger, arranged: ids.length, positionsWritten: changed.length } });
+    return { arranged: ids.length, positionsWritten: changed.length };
   });
 }

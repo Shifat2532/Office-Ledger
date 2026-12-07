@@ -227,6 +227,8 @@ model Member {
   status         MemberStatus @default(ACTIVE)
   statusReason   String?
   promotedFromId String?      @unique @db.Uuid
+  /// Manual display order within the ledger (drag to reorder); ties fall back to the name.
+  sortOrder      Int          @default(0)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -238,6 +240,7 @@ model Member {
   attendance   Attendance[]
 
   @@index([accountId, ledgerType, status])
+  @@index([accountId, ledgerType, sortOrder])
   @@index([personId])
   @@map("members")
 }

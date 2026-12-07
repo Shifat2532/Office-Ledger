@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSpreadsheet, Pencil, Plus, Search, Settings2, UserPlus, Users } from "lucide-react";
+import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, FileSpreadsheet, Pencil, Plus, Search, Settings2, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -145,6 +145,13 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
           <Button onClick={() => setDialog({ kind: "add" })} disabled={!units}>
             <Plus className="size-4" /> নতুন {label}
           </Button>
+          <Link
+            href={`${ledgerPath(ledger)}/order`}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            data-testid="arrange-order"
+          >
+            <ArrowUpDown className="size-4" /> ক্রম সাজান
+          </Link>
           <Button variant="outline" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-haspopup="menu">
             <Settings2 className="size-4" /> ব্যবস্থাপনা <ChevronDown className="size-4" />
           </Button>
@@ -197,7 +204,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
             <option value="ALL">সকল অবস্থা</option>
           </Select>
           <Select aria-label="সাজানো" value={f.sort} onChange={(e) => setParams({ sort: e.target.value === "unit" ? null : e.target.value })}>
-            <option value="unit">ইউনিট অনুযায়ী</option>
+            <option value="unit">নির্ধারিত ক্রম</option>
             <option value="name">নাম অনুযায়ী</option>
             <option value="code">আইডি অনুযায়ী</option>
             <option value="joiningDate">যোগদান অনুযায়ী</option>
