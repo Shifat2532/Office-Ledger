@@ -114,7 +114,7 @@ const X = {
     assert((await cp.locator('a[href="/signup"]').count()) === 0, 'login page hides the sign-up link when sign-up is off');
     await cp.goto(closed + '/signup');
     await cp.waitForSelector('text=নতুন অ্যাকাউন্ট খোলা বন্ধ');
-    assert((await cp.locator('#level').count()) === 0, 'sign-up wizard not rendered when sign-up is off');
+    assert((await cp.locator('#rootName').count()) === 0, 'sign-up form not rendered when sign-up is off');
     const api = await cp.request.post(closed + '/api/auth/signup', { headers: { origin: closed }, data: { level: 'UPOSHAKHA', rootName: 'x', username: 'blocked' + Date.now(), password: 'secret123', confirmPassword: 'secret123' } });
     assert(api.status() === 403, 'sign-up API refuses with 403 when sign-up is off');
     await cp.screenshot({ path: S + 'p6-signup-closed.png' });

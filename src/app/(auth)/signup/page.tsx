@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Card } from "@/components/ui";
 import { signupAllowed } from "@/server/signup-policy";
-import { SignupWizard } from "./signup-wizard";
+import { SimpleSignup } from "./simple-signup";
 
 export const metadata: Metadata = { title: "অ্যাকাউন্ট তৈরি" };
 export const dynamic = "force-dynamic";
@@ -21,5 +21,5 @@ export default function SignupPage() {
       </div>
     );
   }
-  return <SignupWizard />;
+  return <SimpleSignup />;
 }

@@ -70,7 +70,7 @@ export async function buildMatrix(
   if (!periods.length) throw new AppError("VALIDATION", "অন্তত একটি মাস নির্বাচন করুন");
   if (periods.length > MAX_MONTHS) throw new AppError("VALIDATION", `একসাথে সর্বোচ্চ ${MAX_MONTHS} মাস নির্বাচন করা যায়`);
   const today = todayISO();
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
   const scopeIds = tree.ordered.map((u) => u.id);
   const scopeSet = new Set(scopeIds);
 

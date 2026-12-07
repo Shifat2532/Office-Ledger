@@ -94,10 +94,11 @@ function toDTO(m: MemberRow, tree: UnitTree): MemberDTO {
 // ---------------------------------------------------------------------------
 
 /** Active, in-scope unit for placing a member. */
-function requireActiveUnit(tree: UnitTree, unitId: string) {
+function requireActiveUnit(tree: UnitTree, unitId: string, ledger: LedgerType) {
   const u = tree.byId.get(unitId);
   if (!u) throw new AppError("NOT_FOUND", "সাংগঠনিক ইউনিট পাওয়া যায়নি");
   if (u.archived) throw new AppError("CONFLICT", "আর্কাইভ করা ইউনিটে জনশক্তি যুক্ত বা স্থানান্তর করা যায় না");
+  if (u.ledgerType && u.ledgerType !== ledger) throw new AppError("VALIDATION", `"${u.name}" ইউনিটটি ${LEDGER_LABEL[u.ledgerType]} খাতার, ${LEDGER_LABEL[ledger]}দের জন্য নয়`);
   return u;
 }
 
@@ -237,7 +238,7 @@ export async function listAllMembers(ctx: LedgerCtx, ledger: LedgerType, rawQuer
 async function searchMembers(ctx: LedgerCtx, ledger: LedgerType, rawQuery: unknown, all: boolean) {
   assertLedgerAllowed(ctx, ledger);
   const q = parse(listQuerySchema, rawQuery);
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
 
   let unitIds: string[];
   if (q.unitId) {
@@ -305,7 +306,7 @@ async function searchMembers(ctx: LedgerCtx, ledger: LedgerType, rawQuery: unkno
 /** Active member counts per unit (direct) for one ledger — for the level-wise view. */
 export async function unitCounts(ctx: LedgerCtx, ledger: LedgerType) {
   assertLedgerAllowed(ctx, ledger);
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
   const rows = await db.memberAssignment.groupBy({
     by: ["orgUnitId"],
     where: {
@@ -318,7 +319,7 @@ export async function unitCounts(ctx: LedgerCtx, ledger: LedgerType) {
   const counts = new Map(rows.map((r) => [r.orgUnitId, r._count]));
   return tree.ordered
     .filter((u) => !u.archived)
-    .map((u) => ({ id: u.id, parentId: u.parentId, level: u.level, name: u.name, path: u.path, depth: u.depth, count: counts.get(u.id) ?? 0 }));
+    .map((u) => ({ id: u.id, parentId: u.parentId, level: u.level, name: u.name, ledgerType: u.ledgerType, path: u.path, depth: u.depth, count: counts.get(u.id) ?? 0 }));
 }
 
 export async function getMember(ctx: LedgerCtx, memberId: string) {
@@ -423,8 +424,8 @@ export async function createMember(ctx: LedgerCtx, ledger: LedgerType, input: un
   const data = parse(createMemberSchema, input);
   assertNotFuture(data.joiningDate, "যোগদানের তারিখ");
   return db.$transaction(async (tx) => {
-    const tree = await loadUnitTree(tx, ctx);
-    requireActiveUnit(tree, data.orgUnitId);
+    const tree = await loadUnitTree(tx, ctx, ledger);
+    requireActiveUnit(tree, data.orgUnitId, ledger);
     await assertNoHistoryImpact(tx, { accountId: ctx.accountId, ledgerType: ledger, unitIds: [data.orgUnitId], from: data.joiningDate, to: null });
     if (!data.allowDuplicate) {
       const [dups] = await findDuplicates(tx, ctx.accountId, tree, [
@@ -474,6 +475,10 @@ export async function validateNewRows(
       errors.push({ row, field: "orgUnitId", message: "আর্কাইভ করা ইউনিট" });
       continue;
     }
+    if (u.ledgerType && u.ledgerType !== ledger) {
+      errors.push({ row, field: "orgUnitId", message: `ইউনিটটি ${LEDGER_LABEL[u.ledgerType]} খাতার` });
+      continue;
+    }
     try {
       assertNotFuture(r.data.joiningDate, "যোগদানের তারিখ");
       await assertNoHistoryImpact(tx, { accountId: ctx.accountId, ledgerType: ledger, unitIds: [u.id], from: r.data.joiningDate, to: null });
@@ -505,7 +510,7 @@ export async function bulkCreateMembers(ctx: LedgerCtx, ledger: LedgerType, inpu
   const { rows, allowDuplicateRows } = parse(bulkCreateSchema, input);
   return db.$transaction(
     async (tx) => {
-      const tree = await loadUnitTree(tx, ctx);
+      const tree = await loadUnitTree(tx, ctx, ledger);
       const { errors, valid, duplicates } = await validateNewRows(tx, ctx, ledger, tree, rows.map((input, i) => ({ row: i + 1, input })));
       if (errors.length) throw new AppError("VALIDATION", `${errors.length}টি ভুল পাওয়া গেছে`, { rowErrors: errors });
       const blocked = [...duplicates.keys()].filter((r) => !allowDuplicateRows.includes(r));
@@ -598,7 +603,7 @@ async function changeJoiningDate(tx: Tx, ctx: LedgerCtx, m: MemberRow, next: str
 export async function transferOne(tx: Tx, ctx: LedgerCtx, tree: UnitTree, memberId: string, orgUnitId: string, effectiveDate: string) {
   const m = await getMemberInScope(tx, ctx, tree, memberId, true);
   if (m.status !== "ACTIVE") throw new AppError("CONFLICT", `${m.person.name}: নিষ্ক্রিয় জনশক্তির ইউনিট পরিবর্তন করা যায় না`);
-  requireActiveUnit(tree, orgUnitId);
+  requireActiveUnit(tree, orgUnitId, m.ledgerType);
   const cur = m.assignments[0]!;
   if (cur.orgUnitId === orgUnitId) return { changed: false, from: cur.orgUnitId };
   const curFrom = toISODate(cur.effectiveFrom);
@@ -748,7 +753,7 @@ export async function reactivateMember(ctx: LedgerCtx, memberId: string, input: 
     if (latestEnd?.leftDate && joiningDate <= toISODate(latestEnd.leftDate)) {
       throw new AppError("VALIDATION", "পুনরায় যোগদানের তারিখ সর্বশেষ নিষ্ক্রিয় হওয়ার তারিখের পরে হতে হবে");
     }
-    requireActiveUnit(tree, orgUnitId);
+    requireActiveUnit(tree, orgUnitId, m.ledgerType);
     await assertNoHistoryImpact(tx, { accountId: ctx.accountId, ledgerType: m.ledgerType, unitIds: [orgUnitId], from: joiningDate, to: null });
     const next = await tx.member.create({
       data: {
@@ -781,7 +786,7 @@ export async function changeLedger(ctx: LedgerCtx, memberId: string, input: unkn
     const m = await getMemberInScope(tx, ctx, tree, memberId, true);
     if (m.ledgerType === toLedger) throw new AppError("VALIDATION", "একই স্তরে পরিবর্তন করা যায় না");
     const targetUnit = orgUnitId ?? m.assignments[0]!.orgUnitId;
-    requireActiveUnit(tree, targetUnit);
+    requireActiveUnit(tree, targetUnit, toLedger);
     await closeMembership(tx, ctx, m, effectiveDate, "PROMOTED", reason);
     await assertNoHistoryImpact(tx, { accountId: ctx.accountId, ledgerType: toLedger, unitIds: [targetUnit], from: effectiveDate, to: null });
     const next = await tx.member.create({
@@ -812,7 +817,7 @@ export type OrderItem = { id: string; code: string; name: string; unitId: string
 /** Active people of a ledger in the caller's scope, in display order (unit, then manual order). */
 export async function getMemberOrder(ctx: LedgerCtx, ledger: LedgerType) {
   assertLedgerAllowed(ctx, ledger);
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
   const rows = await db.member.findMany({
     where: { accountId: ctx.accountId, ledgerType: ledger, status: "ACTIVE" },
     select: { id: true, sortOrder: true, person: { select: { code: true, name: true, nameNormalized: true } }, assignments: { orderBy: { effectiveFrom: "desc" }, take: 1, select: { orgUnitId: true } } },
@@ -842,7 +847,7 @@ export async function reorderMembers(ctx: LedgerCtx, ledger: LedgerType, input: 
   return db.$transaction(async (tx) => {
     // One reorder per ledger at a time.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`member-order:${ctx.accountId}:${ledger}`}))`;
-    const tree = await loadUnitTree(tx, ctx);
+    const tree = await loadUnitTree(tx, ctx, ledger);
     const all = await tx.member.findMany({
       where: { accountId: ctx.accountId, ledgerType: ledger },
       select: { id: true, status: true, sortOrder: true, person: { select: { code: true, nameNormalized: true } }, assignments: { orderBy: { effectiveFrom: "desc" }, take: 1, select: { orgUnitId: true } } },

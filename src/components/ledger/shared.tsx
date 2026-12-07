@@ -6,7 +6,16 @@ import { LEVEL_LABEL, type LedgerKey, LEDGER_SLUG, type OrgLevelKey } from "@/li
 import { Badge, Select } from "@/components/ui";
 import { toBnDigits } from "@/lib/bn";
 
-export type UnitOption = { id: string; parentId: string | null; level: OrgLevelKey; name: string; path: string; depth: number; count: number };
+export type UnitOption = { id: string; parentId: string | null; level: OrgLevelKey; name: string; ledgerType?: LedgerKey | null; path: string; depth: number; count: number };
+
+/**
+ * Units a person of this ledger can be placed in: the ledger's own units when it has
+ * any (the flat "ইউনিট" model), otherwise every unit as before (root / older tree).
+ */
+export function assignableUnits(units: UnitOption[]): UnitOption[] {
+  const own = units.filter((u) => u.ledgerType);
+  return own.length ? own : units;
+}
 
 export type Member = {
   id: string;
@@ -78,13 +87,13 @@ export function UnitSelect({
   level?: OrgLevelKey | "";
   invalid?: boolean;
 }) {
-  const shown = level ? units.filter((u) => u.level === level) : units;
+  const shown = level ? units.filter((u) => u.level === level) : assignableUnits(units);
   return (
     <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid || undefined} className={invalid ? "border-rose-400" : ""}>
       <option value="">{placeholder}</option>
       {shown.map((u) => (
         <option key={u.id} value={u.id}>
-          {level ? u.path : `${" ".repeat(u.depth)}${u.name} (${LEVEL_LABEL[u.level]})`}
+          {u.ledgerType ? u.name : level ? u.path : `${" ".repeat(u.depth)}${u.name} (${LEVEL_LABEL[u.level]})`}
         </option>
       ))}
     </Select>

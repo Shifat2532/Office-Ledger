@@ -171,10 +171,12 @@ describe("database constraint & trigger inventory (guards against an incomplete 
       "attendance_events_append_only",
       "programme_sessions_validate",
       "programmes_immutable",
+      "org_units_ledger_validate",
+      "member_assignments_ledger_validate",
     ]) expect(triggers, t).toContain(t);
     for (const i of [
       "org_units_one_root_per_account",
-      "org_units_unique_active_sibling_name",
+      "org_units_unique_active_sibling_name_per_ledger",
       "programmes_unique_name",
       "members_one_active_per_person",
       "attendance_sessionId_memberId_key",

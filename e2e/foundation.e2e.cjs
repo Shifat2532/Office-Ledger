@@ -23,27 +23,13 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.goto(base + '/dashboard');
   assert(/\/login/.test(p.url()), 'unauthenticated /dashboard redirects to /login');
 
-  // ---- sign-up wizard (dynamic hierarchy)
+  // ---- one-step sign-up (no থানা / ওয়ার্ড levels; units are added per ledger afterwards)
   await p.goto(base + '/signup');
-  await p.click('text=পরবর্তী ধাপ');
-  assert((await p.locator('[role=alert]').count()) >= 1, 'step 1 requires choosing a level');
-  await p.selectOption('#level', 'SHAKHA');
-  await p.click('text=পরবর্তী ধাপ');
+  await p.click('button[type=submit]');
+  await p.waitForSelector('text=প্রতিষ্ঠানের নাম দিন');
+  assert(true, 'empty sign-up shows field errors');
+  assert((await p.locator('#level').count()) === 0 && (await p.locator('text=থানার নাম').count()) === 0, 'no level / থানা / ওয়ার্ড steps in sign-up');
   await p.fill('#rootName', 'রেডিয়্যান্ট একাডেমি');
-  await p.locator('input[type=number]').first().fill('2');
-  const th = p.locator('input[placeholder="থানার নাম"]');
-  await th.nth(0).fill('উত্তর থানা'); await th.nth(1).fill('দক্ষিণ থানা');
-  await p.locator('button[aria-expanded]').first().click();
-  await p.locator('input[type=number]').nth(1).fill('2');
-  const wd = p.locator('input[placeholder="ওয়ার্ডের নাম"]');
-  await wd.nth(0).fill('ইসিই'); await wd.nth(1).fill('মেকানিক্যাল');
-  await p.locator('button[aria-expanded]').nth(1).click();
-  await p.locator('input[type=number]').nth(2).fill('1');
-  await p.locator('input[placeholder="উপশাখার নাম"]').first().fill('শহিদুল হল');
-  await p.click('text=পরবর্তী ধাপ');
-  await p.waitForSelector('#su-username');
-  const summary = (await p.locator('body').textContent()).replace(/\s+/g, ' ');
-  assert(summary.includes('শাখা: রেডিয়্যান্ট একাডেমি') && summary.includes('থানা ২টি') && summary.includes('ওয়ার্ড ২টি') && summary.includes('উপশাখা ১টি'), 'summary step shows the root and unit counts per level');
   await p.fill('#su-username', user);
   await p.fill('#su-password', 'secret123');
   await p.fill('#su-confirm', 'secret999');
@@ -51,10 +37,37 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.waitForSelector('text=মেলেনি');
   assert(true, 'password mismatch is rejected');
   await p.fill('#su-confirm', 'secret123');
-  await Promise.all([p.waitForURL('**/dashboard'), p.click('button[type=submit]')]);
-  assert((await p.locator('h1').textContent()).includes('রেডিয়্যান্ট একাডেমি'), 'account created, dashboard shows the শাখা name');
+  await Promise.all([p.waitForURL('**/settings/structure'), p.click('button[type=submit]')]);
+  assert(true, 'account created, goes straight to the ইউনিট page');
+
+  // ---- units per ledger (each ledger has its own list; names may repeat across ledgers)
+  await p.waitForSelector('[data-testid=units-tab-SODOSSO]');
+  await p.fill('#unit-names', 'ইউনিট ১\nইউনিট ২');
+  await p.click('[data-testid=add-units]');
+  await p.waitForSelector('text=২টি ইউনিট যুক্ত হয়েছে');
+  await p.click('[data-testid=units-tab-SATHI]');
+  await p.fill('#unit-names', 'ইউনিট ১\nইউনিট ২\nইউনিট ৩');
+  await p.click('[data-testid=add-units]');
+  await p.waitForSelector('text=৩টি ইউনিট যুক্ত হয়েছে');
+  const sathiUnits = await p.locator('[data-testid=unit-name]').allTextContents();
+  assert(JSON.stringify(sathiUnits) === JSON.stringify(['ইউনিট ১', 'ইউনিট ২', 'ইউনিট ৩']), 'সাথী: 3 units (same names as সদস্য allowed)');
+  await p.fill('#unit-names', 'ইউনিট ১');
+  await p.click('[data-testid=add-units]');
+  await p.waitForSelector('text=ইতোমধ্যে আছে');
+  assert(true, 'duplicate name inside one ledger refused');
+  await p.click('button[aria-label="ইউনিট ৩ উপরে"]');
+  await p.waitForFunction(() => [...document.querySelectorAll('[data-testid=unit-name]')].map((e) => e.textContent).join('|') === 'ইউনিট ১|ইউনিট ৩|ইউনিট ২');
+  assert(true, 'unit order changed with ▲');
+  assert((await p.textContent('[data-testid=units-tab-SODOSSO]')).includes('২') && (await p.textContent('[data-testid=units-tab-KORMI]')).includes('০'), 'tab counts per ledger');
+  const sathiApi = (await (await p.request.get(base + '/api/ledgers/sathi/units')).json()).units;
+  const sodossoApi = (await (await p.request.get(base + '/api/ledgers/sodosso/units')).json()).units;
+  assert(sathiApi.filter((u) => u.ledgerType).length === 3 && sodossoApi.filter((u) => u.ledgerType).length === 2, 'each ledger API lists only its own units');
+  await p.screenshot({ path: S + 'p1-units.png', fullPage: true });
+
+  await p.goto(base + '/dashboard');
+  assert((await p.locator('h1').textContent()).includes('রেডিয়্যান্ট একাডেমি'), 'dashboard shows the account name');
   const nav = await p.locator('aside nav').first().textContent();
-  assert(['সদস্য লেজার', 'সাথী লেজার', 'কর্মী লেজার'].every((l) => nav.includes(l)), 'শাখা account sees all three ledgers');
+  assert(['সদস্য লেজার', 'সাথী লেজার', 'কর্মী লেজার'].every((l) => nav.includes(l)), 'account sees all three ledgers');
   const dash = await p.locator('main').textContent();
   assert(['চলতি মাস', 'মোট জনশক্তি', 'সাম্প্রতিক কার্যক্রম', 'দ্রুত কাজ'].every((t) => dash.includes(t)), 'dashboard: current month, total workforce, recent activity, quick actions');
   assert((await p.locator('[data-testid=month-attendance]').count()) === 3 && dash.includes('এ মাসে এখনো কোনো প্রোগ্রাম হয়নি'), 'dashboard: attendance summary per ledger (empty month)');
@@ -65,8 +78,17 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   const dup = await p.request.post(base + '/api/auth/signup', { ...H, data: { level: 'SHAKHA', rootName: 'অন্য', username: user.toUpperCase(), password: 'secret123', confirmPassword: 'secret123', children: [] } });
   assert(dup.status() === 409, `duplicate username (case-insensitive) refused (${dup.status()})`);
 
-  // ---- structure management
+  // ---- older multi-level structure (accounts created before the flat units) still manageable
+  const lctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
+  const lp = await lctx.newPage();
+  lp.on('pageerror', (e) => errors.push(e.message));
+  const lr = await lp.request.post(base + '/api/auth/signup', { ...H, data: { level: 'SHAKHA', rootName: 'পুরোনো কাঠামো', username: user + 'l', password: 'secret123', confirmPassword: 'secret123',
+    children: [{ name: 'উত্তর থানা', children: [{ name: 'ইসিই', children: [{ name: 'শহিদুল হল' }] }, { name: 'মেকানিক্যাল' }] }, { name: 'দক্ষিণ থানা' }] } });
+  assert(lr.status() === 201, 'older multi-level account (API)');
+  {
+  const p = lp;
   await p.goto(base + '/settings/structure');
+  await p.waitForSelector('text=পুরোনো স্তরভিত্তিক কাঠামো');
   await p.waitForSelector('text=শহিদুল হল');
   await p.click('button[aria-label="দক্ষিণ থানা-এর অধীনে যুক্ত করুন"]');
   await p.fill('input[aria-label="ওয়ার্ড 1-এর নাম"]', 'সিভিল');
@@ -85,7 +107,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.waitForSelector('text=আবাসিক', { state: 'detached' });
   assert(true, 'empty unit deleted permanently');
   await p.click('button[aria-label="মেকানিক্যাল বাদ দিন"]');
-  await p.click('text=আর্কাইভ করুন');
+  await p.click('role=dialog >> text=আর্কাইভ করুন');
   await p.waitForSelector('text=মেকানিক্যাল', { state: 'detached' });
   assert(true, 'unit archived (hidden by default)');
   await p.check('text=আর্কাইভ করা ইউনিট দেখান');
@@ -99,6 +121,8 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   assert(true, 'archived unit restored');
   const units = (await (await p.request.get(base + '/api/ledgers/sathi/units')).json()).units;
   assert(units.length === 7 && units.some((u) => u.name === 'সিভিল ইঞ্জিনিয়ারিং') && !units.some((u) => u.name === 'আবাসিক'), `API reflects the structure (${units.length} units)`);
+  }
+  await lctx.close();
 
   // ---- dashboard activity (audit log)
   await p.goto(base + '/dashboard');
@@ -136,7 +160,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await m.addCookies(await ctx.cookies());
   const mp = await m.newPage();
   await mp.goto(base + '/settings/structure');
-  await mp.waitForSelector('text=শহিদুল হল');
+  await mp.waitForSelector('[data-testid=units-tab-SATHI]');
   assert((await mp.evaluate(() => document.documentElement.scrollWidth)) <= 390, 'mobile structure page has no horizontal scroll');
   await m.close();
 

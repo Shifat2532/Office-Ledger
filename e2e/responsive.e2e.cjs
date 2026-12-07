@@ -383,11 +383,7 @@ async function runViewport(browser, vp, seed) {
       await ap.goto(base + path);
       await ap.waitForLoadState('networkidle');
       if (name === 'signup-wizard') {
-        await ap.selectOption('#level', 'SHAKHA');
-        await ap.click('text=পরবর্তী ধাপ');
-        await ap.fill('#rootName', 'দীর্ঘ নামের পরীক্ষামূলক সাংগঠনিক শাখা');
-        await ap.locator('input[type=number]').first().fill('1');
-        await ap.locator('input[placeholder="থানার নাম"]').first().fill('মোহাম্মদপুর-আদাবর-শেরেবাংলা নগর থানা');
+        await ap.fill('#rootName', 'দীর্ঘ নামের পরীক্ষামূলক সাংগঠনিক শাখা, মোহাম্মদপুর-আদাবর-শেরেবাংলা নগর');
       }
       await ap.screenshot({ path: `${S}${vp.id}-${name}.png`, fullPage: true });
       const a = await audit(ap);

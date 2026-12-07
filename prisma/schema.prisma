@@ -141,15 +141,17 @@ model AuthSession {
 }
 
 model OrgUnit {
-  id         String    @id @default(uuid()) @db.Uuid
-  accountId  String    @db.Uuid
-  parentId   String?   @db.Uuid
+  id         String      @id @default(uuid()) @db.Uuid
+  accountId  String      @db.Uuid
+  parentId   String?     @db.Uuid
   level      OrgLevel
   name       String
-  sortOrder  Int       @default(0)
+  /// Ledger this unit belongs to (সদস্য / সাথী / কর্মী); NULL = root or a shared (older) unit.
+  ledgerType LedgerType?
+  sortOrder  Int         @default(0)
   archivedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
 
   account  Account   @relation(fields: [accountId], references: [id], onDelete: Restrict)
   parent   OrgUnit?  @relation("OrgTree", fields: [parentId], references: [id], onDelete: Restrict)
@@ -166,6 +168,7 @@ model OrgUnit {
   monthlyReports      MonthlyReport[]
 
   @@index([accountId, parentId])
+  @@index([accountId, ledgerType])
   @@map("org_units")
 }
 
@@ -290,19 +293,19 @@ model Programme {
 
 /// One held occurrence of a programme on a specific date.
 model ProgrammeSession {
-  id          String     @id @default(uuid()) @db.Uuid
-  accountId   String     @db.Uuid
-  programmeId String     @db.Uuid
-  ledgerType  LedgerType
+  id            String     @id @default(uuid()) @db.Uuid
+  accountId     String     @db.Uuid
+  programmeId   String     @db.Uuid
+  ledgerType    LedgerType
   /// The org unit whose members (and descendants') this session covers.
-  orgUnitId   String     @db.Uuid
-  heldOn      DateTime   @db.Date
-  title       String?
+  orgUnitId     String     @db.Uuid
+  heldOn        DateTime   @db.Date
+  title         String?
   /// Programme name at the time the session was created (history snapshot).
-  programmeName String   @default("")
-  createdById String?    @db.Uuid
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  programmeName String     @default("")
+  createdById   String?    @db.Uuid
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   account    Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
   programme  Programme    @relation(fields: [programmeId], references: [id], onDelete: Restrict)
@@ -317,19 +320,19 @@ model ProgrammeSession {
 }
 
 model Attendance {
-  id                 String           @id @default(uuid()) @db.Uuid
-  sessionId          String           @db.Uuid
-  memberId           String           @db.Uuid
-  status             AttendanceStatus
+  id                String           @id @default(uuid()) @db.Uuid
+  sessionId         String           @db.Uuid
+  memberId          String           @db.Uuid
+  status            AttendanceStatus
   /// The member's org unit at the time of the session (history-proof).
-  orgUnitIdSnapshot  String           @db.Uuid
-  recordedById       String?          @db.Uuid
-  updatedById        String?          @db.Uuid
+  orgUnitIdSnapshot String           @db.Uuid
+  recordedById      String?          @db.Uuid
+  updatedById       String?          @db.Uuid
   /// Optimistic-concurrency token from a global sequence: never reused, so a
   /// cleared-then-re-marked cell can't be mistaken for the version a client saw.
-  version            BigInt           @default(autoincrement())
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  version           BigInt           @default(autoincrement())
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   session ProgrammeSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
   member  Member           @relation(fields: [memberId], references: [id], onDelete: Restrict)
@@ -363,14 +366,14 @@ model MonthlyReport {
 
 /// কর্মসূচি / পরামর্শ / সিদ্ধান্ত — attached to either a session or a monthly report.
 model Note {
-  id              String    @id @default(uuid()) @db.Uuid
-  sessionId       String?   @db.Uuid
-  monthlyReportId String?   @db.Uuid
+  id              String   @id @default(uuid()) @db.Uuid
+  sessionId       String?  @db.Uuid
+  monthlyReportId String?  @db.Uuid
   kind            NoteKind
   content         String
-  sortOrder       Int       @default(0)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   session       ProgrammeSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   monthlyReport MonthlyReport?    @relation(fields: [monthlyReportId], references: [id], onDelete: Cascade)

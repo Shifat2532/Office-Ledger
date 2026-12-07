@@ -62,9 +62,16 @@ export const loginSchema = z.object({
   password: z.string().min(1, "পাসওয়ার্ড আবশ্যক").max(128),
 });
 
+const ledgerEnum = z.enum(["SODOSSO", "SATHI", "KORMI"], { message: "অবৈধ খাতা" });
+
 export const addUnitsSchema = z.object({
   parentId: z.string().uuid(),
   names: z.array(unitName).min(1, "অন্তত একটি নাম দিন").max(200),
+  /** Set: the units belong to this ledger (flat units directly under the root). */
+  ledgerType: ledgerEnum.optional(),
 });
+
+/** New order of one ledger's units (all active ones, top to bottom). */
+export const reorderUnitsSchema = z.object({ ledgerType: ledgerEnum, ids: z.array(z.string().uuid()).min(1).max(500) });
 
 export const renameUnitSchema = z.object({ name: unitName });

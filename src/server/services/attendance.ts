@@ -110,7 +110,7 @@ async function getSessionScope(tx: Tx, ctx: LedgerCtx, sessionId: string): Promi
     include: { programme: { select: { name: true } }, orgUnit: { select: { name: true } } },
   });
   if (!s) throw new AppError("NOT_FOUND", "সেশন পাওয়া যায়নি");
-  const tree = await loadUnitTree(tx, ctx);
+  const tree = await loadUnitTree(tx, ctx, s.ledgerType);
   let allowed: Set<string>;
   let own = false;
   if (tree.byId.has(s.orgUnitId)) {

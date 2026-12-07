@@ -12,7 +12,7 @@ function navFor(level: OrgLevelKey) {
   return [
     { href: "/dashboard", label: "ড্যাশবোর্ড", icon: LayoutDashboard },
     ...ledgersForLevel(level).map((l) => ({ href: `/ledger/${LEDGER_SLUG[l]}`, label: `${LEDGER_LABEL[l]} লেজার`, icon: BookUser })),
-    { href: "/settings/structure", label: "সাংগঠনিক কাঠামো", icon: Network },
+    { href: "/settings/structure", label: "ইউনিট", icon: Network },
     { href: "/settings/account", label: "অ্যাকাউন্ট সেটিংস", icon: KeyRound },
   ];
 }

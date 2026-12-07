@@ -219,3 +219,26 @@ Test notation:
 | Full regression | ✅ Vitest 158 + 6 skipped, and 164/164 as `ledger_app`. E2E: foundation 25, ledger 26, programmes 22, attendance 27, reports 33, print 30, order 24, responsive 105/105, security 23. Integrity OK |
 
 `e2e/ledger.e2e.cjs` now picks the bulk-edit people by ID/name instead of "the first two rows", because the list now follows the manual order.
+
+## Flat units per ledger (step খ of the redesign)
+
+- **Migration `20261208090000_unit_ledger`:**
+  - Adds `org_units."ledgerType"`, which is NULL for the root and for older shared units.
+  - Replaces the sibling-name unique index so that names are unique per parent **and ledger**. The new index uses `NULLS NOT DISTINCT`, so shared units keep the old rule. This index replacement was approved.
+  - Adds index `(accountId, ledgerType)`.
+  - Adds two triggers:
+    - `org_units_ledger_validate`: a ledger unit sits directly under the root, has no sub-units, and its ledger never changes.
+    - `member_assignments_ledger_validate`: a person can only be placed in a shared unit or a unit of their own ledger.
+  - No data is updated.
+- **App:**
+  - Units are added per ledger on `/settings/structure`, renamed as "ইউনিট". The page shows tabs সদস্য / সাথী / কর্মী, and units can be added, renamed, moved ▲▼, and archived or restored.
+  - The older multi-level tree is shown below the tabs only when an account has one.
+  - Unit dropdowns, imports, the attendance sheet and reports of a ledger only see that ledger's units.
+  - Sign-up is one step: the organisation's name and a login. No levels, no tree. After sign-up the user goes straight to the ইউনিট page.
+  - The sign-up API still accepts a tree, so older-style accounts and the tests that need one keep working.
+- **Schema fingerprint after this migration:** 179 lines, md5 `d6a8634fc86b5a47a505f2b96d093a39`. Counts: 65 con, 8 enum, 11 func, 58 idx, 6 mig, 3 seq, 18 table, 10 trigger.
+
+| Check | Result |
+|---|---|
+| `tests/ledger-units.test.ts` | ✅ 6 / 6. Covers per-ledger names, sub-unit and ledger-change refusals (app and DB), wrong-ledger placement refused (app and DB), ledger-only lists and reports, unit reorder, and the old shared-name rule |
+| Full regression | ✅ Vitest 164 + 6 skipped, and 170/170 as `ledger_app`. E2E: foundation 32 (new sign-up and units page; the older tree is tested on an API-created account), ledger 26, programmes 22, attendance 27, reports 33, print 30, order 24, responsive 105/105, security 23 |

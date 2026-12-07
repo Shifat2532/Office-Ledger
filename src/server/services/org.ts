@@ -1,10 +1,10 @@
-import type { OrgLevel } from "@prisma/client";
+import type { LedgerType, OrgLevel } from "@prisma/client";
 import { db, type Tx } from "../db";
 import { AppError } from "../errors";
 import { audit } from "../audit";
 import { parse } from "../validate";
 import { getUnitInScope, scopeUnitIds, type ScopeCtx } from "./scope";
-import { addUnitsSchema, renameUnitSchema } from "@/lib/validation";
+import { addUnitsSchema, renameUnitSchema, reorderUnitsSchema } from "@/lib/validation";
 import { childLevel, LEVEL_LABEL } from "@/lib/org-levels";
 
 export type OrgUnitDTO = {
@@ -12,6 +12,8 @@ export type OrgUnitDTO = {
   parentId: string | null;
   level: OrgLevel;
   name: string;
+  /** Ledger of a flat ledger unit; null = root or a shared (older) unit. */
+  ledgerType: LedgerType | null;
   sortOrder: number;
   archivedAt: string | null;
   /** Members currently assigned directly to this unit. */
@@ -36,18 +38,20 @@ export async function listUnits(ctx: ScopeCtx, opts: { includeArchived?: boolean
     parentId: u.id === ctx.scopeOrgUnitId ? null : u.parentId,
     level: u.level,
     name: u.name,
+    ledgerType: u.ledgerType,
     sortOrder: u.sortOrder,
     archivedAt: u.archivedAt?.toISOString() ?? null,
     memberCount: u._count.assignments,
   }));
 }
 
-async function assertSiblingNamesFree(tx: Tx, accountId: string, parentId: string, names: string[], exceptId?: string) {
+async function assertSiblingNamesFree(tx: Tx, accountId: string, parentId: string, names: string[], exceptId?: string, ledgerType: LedgerType | null = null) {
   const lowered = names.map((n) => n.toLowerCase());
   const dupInInput = lowered.find((n, i) => lowered.indexOf(n) !== i);
   if (dupInInput) throw new AppError("VALIDATION", `"${names[lowered.indexOf(dupInInput)]}" নামটি একাধিকবার দেওয়া হয়েছে`);
   const siblings = await tx.orgUnit.findMany({
-    where: { accountId, parentId, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    // Names are unique per parent and ledger (each ledger may have its own "ইউনিট ১").
+    where: { accountId, parentId, ledgerType, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { name: true },
   });
   const taken = new Set(siblings.map((s) => s.name.trim().toLowerCase()));
@@ -56,27 +60,29 @@ async function assertSiblingNamesFree(tx: Tx, accountId: string, parentId: strin
 }
 
 export async function addUnits(ctx: ScopeCtx, input: unknown) {
-  const { parentId, names } = parse(addUnitsSchema, input);
+  const { parentId, names, ledgerType = null } = parse(addUnitsSchema, input);
   return db.$transaction(async (tx) => {
     const parent = await getUnitInScope(tx, ctx, parentId);
     if (parent.archivedAt) throw new AppError("CONFLICT", "আর্কাইভ করা ইউনিটের অধীনে নতুন ইউনিট যুক্ত করা যায় না");
+    if (parent.ledgerType) throw new AppError("VALIDATION", "খাতার ইউনিটের অধীনে আর কোনো ইউনিট যুক্ত করা যায় না");
+    if (ledgerType && parent.parentId) throw new AppError("VALIDATION", "খাতার ইউনিট শুধু মূল ইউনিটের অধীনে যুক্ত করা যায়");
     const level = childLevel(parent.level);
     if (!level) throw new AppError("VALIDATION", `${LEVEL_LABEL[parent.level]}-এর অধীনে কোনো ইউনিট যুক্ত করা যায় না`);
-    await assertSiblingNamesFree(tx, ctx.accountId, parent.id, names);
-    const maxSort = await tx.orgUnit.aggregate({ where: { parentId: parent.id }, _max: { sortOrder: true } });
+    await assertSiblingNamesFree(tx, ctx.accountId, parent.id, names, undefined, ledgerType);
+    const maxSort = await tx.orgUnit.aggregate({ where: { parentId: parent.id, ledgerType }, _max: { sortOrder: true } });
     let sort = (maxSort._max.sortOrder ?? -1) + 1;
     const created = [];
     for (const name of names) {
       created.push(
         await tx.orgUnit.create({
-          data: { accountId: ctx.accountId, parentId: parent.id, level, name, sortOrder: sort++ },
+          data: { accountId: ctx.accountId, parentId: parent.id, level, name, ledgerType, sortOrder: sort++ },
         }),
       );
     }
     await audit(tx, ctx, "org.add", "org_unit", parent.id, {
-      after: created.map((c) => ({ id: c.id, name: c.name, level: c.level })),
+      after: created.map((c) => ({ id: c.id, name: c.name, level: c.level, ledgerType: c.ledgerType })),
     });
-    return created.map((c) => ({ id: c.id, name: c.name, level: c.level, parentId: c.parentId }));
+    return created.map((c) => ({ id: c.id, name: c.name, level: c.level, parentId: c.parentId, ledgerType: c.ledgerType }));
   });
 }
 
@@ -85,7 +91,7 @@ export async function renameUnit(ctx: ScopeCtx, unitId: string, input: unknown) 
   return db.$transaction(async (tx) => {
     const unit = await getUnitInScope(tx, ctx, unitId);
     if (unit.name === name) return { id: unit.id, name };
-    if (unit.parentId && !unit.archivedAt) await assertSiblingNamesFree(tx, ctx.accountId, unit.parentId, [name], unit.id);
+    if (unit.parentId && !unit.archivedAt) await assertSiblingNamesFree(tx, ctx.accountId, unit.parentId, [name], unit.id, unit.ledgerType);
     await tx.orgUnit.update({ where: { id: unit.id }, data: { name } });
     if (!unit.parentId) await tx.account.update({ where: { id: ctx.accountId }, data: { name } });
     await audit(tx, ctx, "org.rename", "org_unit", unit.id, { before: { name: unit.name }, after: { name } });
@@ -197,7 +203,7 @@ export async function restoreUnit(ctx: ScopeCtx, unitId: string) {
     if (unit.parentId) {
       const parent = await tx.orgUnit.findUniqueOrThrow({ where: { id: unit.parentId } });
       if (parent.archivedAt) throw new AppError("CONFLICT", "আগে উপরের স্তরের ইউনিটটি পুনরুদ্ধার করুন");
-      await assertSiblingNamesFree(tx, ctx.accountId, unit.parentId, [unit.name]);
+      await assertSiblingNamesFree(tx, ctx.accountId, unit.parentId, [unit.name], undefined, unit.ledgerType);
     }
     const ids = await scopeUnitIds(tx, ctx, unit.id);
     // Only bring back sub-units archived together with (or after) this one;
@@ -216,5 +222,20 @@ export async function restoreUnit(ctx: ScopeCtx, unitId: string) {
     }
     await audit(tx, ctx, "org.restore", "org_unit", unit.id, { after: { name: unit.name, restored: r.count } });
     return { restored: r.count };
+  });
+}
+
+/** Saves the display order of one ledger's units (all its active units, top to bottom). */
+export async function reorderUnits(ctx: ScopeCtx, input: unknown) {
+  const { ledgerType, ids } = parse(reorderUnitsSchema, input);
+  if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "তালিকায় একই ইউনিট একাধিকবার আছে");
+  return db.$transaction(async (tx) => {
+    const root = await getUnitInScope(tx, ctx, ctx.scopeOrgUnitId);
+    const units = await tx.orgUnit.findMany({ where: { accountId: ctx.accountId, parentId: root.id, ledgerType, archivedAt: null }, select: { id: true } });
+    const have = new Set(units.map((u) => u.id));
+    if (ids.length !== have.size || ids.some((id) => !have.has(id))) throw new AppError("CONFLICT", "ইউনিটের তালিকা বদলে গেছে, পাতাটি আবার খুলুন");
+    for (let i = 0; i < ids.length; i++) await tx.orgUnit.update({ where: { id: ids[i] }, data: { sortOrder: i } });
+    await audit(tx, ctx, "org.reorder", "org_unit", root.id, { after: { ledgerType, ids } });
+    return { reordered: ids.length };
   });
 }

@@ -105,7 +105,7 @@ function addInstructions(wb: ExcelJS.Workbook, ledger: LedgerType) {
 
 export async function buildTemplate(ctx: LedgerCtx, ledger: LedgerType): Promise<Buffer> {
   assertLedgerAllowed(ctx, ledger);
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
   const wb = new ExcelJS.Workbook();
   wb.creator = "Office Ledger";
   addInstructions(wb, ledger);
@@ -122,7 +122,7 @@ function countActive(tree: UnitTree) {
 
 export async function buildExport(ctx: LedgerCtx, ledger: LedgerType, query: unknown): Promise<Buffer> {
   const items = await listAllMembers(ctx, ledger, query);
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
   const wb = new ExcelJS.Workbook();
   wb.creator = "Office Ledger";
   const ws = addDataSheet(wb, countActive(tree), true);
@@ -456,7 +456,7 @@ const fingerprint = (rows: PreviewRow[]) => JSON.stringify(rows.map((r) => [r.ro
 export async function createImportPreview(ctx: LedgerCtx, ledger: LedgerType, buf: Buffer, fileName: string): Promise<ImportPreview> {
   assertLedgerAllowed(ctx, ledger);
   const raw = await parseWorkbook(buf);
-  const tree = await loadUnitTree(db, ctx);
+  const tree = await loadUnitTree(db, ctx, ledger);
   const analysed = await analyseRows(db, ctx, ledger, tree, raw);
   const rows = strip(analysed);
   const batch = await db.importBatch.create({
@@ -491,7 +491,7 @@ export async function confirmImport(ctx: LedgerCtx, batchId: string, input: unkn
       const stored = batch.preview as unknown as { raw: RawRow[]; fingerprint: string; fileName: string };
 
       // Re-analyse against the current state; abort if anything changed since preview.
-      const tree = await loadUnitTree(tx, ctx);
+      const tree = await loadUnitTree(tx, ctx, batch.ledgerType);
       const analysed = await analyseRows(tx, ctx, batch.ledgerType, tree, stored.raw);
       if (fingerprint(strip(analysed)) !== stored.fingerprint) {
         throw new AppError("CONFLICT", "প্রিভিউয়ের পর ডাটাবেসের তথ্য পরিবর্তিত হয়েছে। ফাইলটি আবার আপলোড করে প্রিভিউ দেখুন।");

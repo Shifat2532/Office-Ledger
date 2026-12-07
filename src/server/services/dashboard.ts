@@ -13,6 +13,7 @@ const ACTION_LABEL: Record<string, string> = {
   "org.rename": "ইউনিটের নাম পরিবর্তন",
   "org.archive": "ইউনিট আর্কাইভ",
   "org.restore": "ইউনিট পুনরুদ্ধার",
+  "org.reorder": "ইউনিটের ক্রম পরিবর্তন",
   "org.delete": "ইউনিট মুছে ফেলা",
   "member.create": "নতুন জনশক্তি যুক্ত",
   "member.bulk_create": "একসাথে জনশক্তি যুক্ত",

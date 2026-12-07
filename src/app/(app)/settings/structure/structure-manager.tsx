@@ -9,16 +9,17 @@ import { toBnDigits } from "@/lib/bn";
 import { childLevel, LEVEL_LABEL, type OrgLevelKey } from "@/lib/org-levels";
 import { Alert, Badge, Button, Card, Input, Modal, Spinner } from "@/components/ui";
 
-type Unit = {
+export type Unit = {
   id: string;
   parentId: string | null;
   level: OrgLevelKey;
   name: string;
+  ledgerType: "SODOSSO" | "SATHI" | "KORMI" | null;
   sortOrder: number;
   archivedAt: string | null;
   memberCount: number;
 };
-type Impact = {
+export type Impact = {
   descendantUnits: number;
   activeMembers: number;
   assignmentRecords: number;
@@ -36,7 +37,8 @@ type Dialog =
   | { kind: "restore"; unit: Unit }
   | null;
 
-export function StructureManager() {
+/** The older multi-level tree (shared units). `legacyOnly` hides the per-ledger units. */
+export function StructureManager({ legacyOnly = false }: { legacyOnly?: boolean } = {}) {
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -45,11 +47,11 @@ export function StructureManager() {
   const load = useCallback(async () => {
     try {
       const r = await api<{ units: Unit[] }>(`/api/org/units?archived=1`);
-      setUnits(r.units);
+      setUnits(legacyOnly ? r.units.filter((u) => !u.ledgerType) : r.units);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "কাঠামো লোড করা যায়নি");
     }
-  }, []);
+  }, [legacyOnly]);
 
   useEffect(() => {
     void load();
@@ -153,8 +155,17 @@ export function StructureManager() {
     <div className="mx-auto max-w-4xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">সাংগঠনিক কাঠামো</h1>
-          <p className="text-sm text-slate-500">ইউনিট যুক্ত, নাম পরিবর্তন, আর্কাইভ বা পুনরুদ্ধার করুন</p>
+          {legacyOnly ? (
+            <>
+              <h2 className="text-lg font-semibold">পুরোনো স্তরভিত্তিক কাঠামো</h2>
+              <p className="text-sm text-slate-500">আগে তৈরি থানা / ওয়ার্ড / উপশাখা (সব খাতার জন্য একসাথে)। নতুন ইউনিট উপরে খাতা অনুযায়ী যুক্ত করুন।</p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl font-semibold">সাংগঠনিক কাঠামো</h1>
+              <p className="text-sm text-slate-500">ইউনিট যুক্ত, নাম পরিবর্তন, আর্কাইভ বা পুনরুদ্ধার করুন</p>
+            </>
+          )}
         </div>
         {archivedCount > 0 && (
           <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -238,7 +249,7 @@ function AddDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => void;
   );
 }
 
-function RenameDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => void; onDone: () => Promise<void> }) {
+export function RenameDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => void; onDone: () => Promise<void> }) {
   const [name, setName] = useState(unit.name);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -283,7 +294,7 @@ function RenameDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => vo
   );
 }
 
-function RemoveDialog({ unit, impact, onClose, onDone }: { unit: Unit; impact: Impact | null; onClose: () => void; onDone: () => Promise<void> }) {
+export function RemoveDialog({ unit, impact, onClose, onDone }: { unit: Unit; impact: Impact | null; onClose: () => void; onDone: () => Promise<void> }) {
   const [loading, setLoading] = useState<"archive" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -366,7 +377,7 @@ function RemoveDialog({ unit, impact, onClose, onDone }: { unit: Unit; impact: I
   );
 }
 
-function RestoreDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => void; onDone: () => Promise<void> }) {
+export function RestoreDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => void; onDone: () => Promise<void> }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function run() {

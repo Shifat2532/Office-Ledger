@@ -1,4 +1,4 @@
-import type { OrgLevel } from "@prisma/client";
+import type { LedgerType, OrgLevel } from "@prisma/client";
 import type { Tx } from "../db";
 import type { ScopeCtx } from "./scope";
 import { cleanName } from "@/lib/validation";
@@ -10,6 +10,8 @@ export type TreeUnit = {
   parentId: string | null;
   level: OrgLevel;
   name: string;
+  /** The ledger this unit belongs to; null = root or a shared (older) unit. */
+  ledgerType: LedgerType | null;
   archived: boolean;
   /** Names from the scope root down, root excluded (root's path is its own name). */
   path: string;
@@ -36,11 +38,19 @@ export function pathKey(path: string): string {
 }
 
 /** Loads the caller's scope subtree with display paths and DFS ordering. */
-export async function loadUnitTree(tx: Tx, ctx: ScopeCtx): Promise<UnitTree> {
+/**
+ * With `ledger`, units of the other ledgers are left out (shared units and the root
+ * stay), so lists, imports and reports of one ledger only see that ledger's units.
+ */
+export async function loadUnitTree(tx: Tx, ctx: ScopeCtx, ledger?: LedgerType): Promise<UnitTree> {
   const units = await tx.orgUnit.findMany({
-    where: { accountId: ctx.accountId, ancestorLinks: { some: { ancestorId: ctx.scopeOrgUnitId } } },
+    where: {
+      accountId: ctx.accountId,
+      ancestorLinks: { some: { ancestorId: ctx.scopeOrgUnitId } },
+      ...(ledger ? { OR: [{ ledgerType: null }, { ledgerType: ledger }] } : {}),
+    },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    select: { id: true, parentId: true, level: true, name: true, archivedAt: true },
+    select: { id: true, parentId: true, level: true, name: true, ledgerType: true, archivedAt: true },
   });
   const kids = new Map<string | null, typeof units>();
   for (const u of units) {
@@ -60,6 +70,7 @@ export async function loadUnitTree(tx: Tx, ctx: ScopeCtx): Promise<UnitTree> {
         parentId: depth === 0 ? null : u.parentId,
         level: u.level,
         name: u.name,
+        ledgerType: u.ledgerType,
         archived: !!u.archivedAt,
         path: depth === 0 ? u.name : segs.join(PATH_SEP),
         depth,

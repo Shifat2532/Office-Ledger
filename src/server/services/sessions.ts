@@ -173,6 +173,7 @@ export async function createSession(ctx: LedgerCtx, ledger: LedgerType, input: u
       const unit = vis.tree.byId.get(unitId);
       if (!unit) throw new AppError("NOT_FOUND", "সাংগঠনিক ইউনিট পাওয়া যায়নি");
       if (unit.archived) throw new AppError("CONFLICT", "আর্কাইভ করা ইউনিটে সেশন তৈরি করা যায় না");
+      if (unit.ledgerType && unit.ledgerType !== ledger) throw new AppError("VALIDATION", "ইউনিটটি অন্য খাতার");
       await assertUnlocked(tx, ctx, ledger, [data.heldOn]);
       const s = await tx.programmeSession.create({
         data: {
@@ -218,6 +219,7 @@ export async function updateSession(ctx: LedgerCtx, id: string, input: unknown) 
         const u = vis.tree.byId.get(unitId);
         if (!u) throw new AppError("NOT_FOUND", "সাংগঠনিক ইউনিট পাওয়া যায়নি");
         if (u.archived) throw new AppError("CONFLICT", "আর্কাইভ করা ইউনিটে সেশন সরানো যায় না");
+        if (u.ledgerType && u.ledgerType !== s.ledgerType) throw new AppError("VALIDATION", "ইউনিটটি অন্য খাতার");
       }
       if ((next !== cur || unitId !== s.orgUnitId) && (await tx.attendance.count({ where: { sessionId: s.id } })) > 0) {
         throw new AppError("CONFLICT", "এই সেশনে উপস্থিতি নেওয়া হয়েছে; তারিখ বা ইউনিট পরিবর্তন করা যায় না");

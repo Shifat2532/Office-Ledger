@@ -20,24 +20,12 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   p.on('dialog', (d) => d.accept());
 
   // ---- sign up
-  await p.goto(base + '/signup'); await p.waitForLoadState('networkidle');
-  await p.selectOption('#level', 'SHAKHA');
-  await p.click('text=পরবর্তী ধাপ');
-  await p.fill('#rootName', 'পরীক্ষা শাখা');
-  await p.locator('input[type=number]').first().fill('2');
-  const th = p.locator('input[placeholder="থানার নাম"]');
-  await th.nth(0).fill('উত্তর থানা'); await th.nth(1).fill('দক্ষিণ থানা');
-  await p.locator('button[aria-expanded]').first().click();
-  await p.locator('input[type=number]').nth(1).fill('2');
-  const wd = p.locator('input[placeholder="ওয়ার্ডের নাম"]');
-  await wd.nth(0).fill('ইসিই'); await wd.nth(1).fill('মেকানিক্যাল');
-  await p.locator('button[aria-expanded]').nth(1).click();
-  await p.locator('input[type=number]').nth(2).fill('1');
-  await p.locator('input[placeholder="উপশাখার নাম"]').first().fill('শহিদুল হল');
-  await p.click('text=পরবর্তী ধাপ');
-  await p.fill('#su-username', user); await p.fill('#su-password', 'secret123'); await p.fill('#su-confirm', 'secret123');
-  await p.click('button[type=submit]');
-  await p.waitForURL('**/dashboard');
+  // Sign-up no longer builds a থানা / ওয়ার্ড tree; this suite covers the older multi-level
+  // structure, so the account is created through the API (which still accepts one).
+  const su = await p.request.post(base + '/api/auth/signup', { headers: { origin: base }, data: { level: 'SHAKHA', rootName: 'পরীক্ষা শাখা', username: user, password: 'secret123', confirmPassword: 'secret123',
+    children: [{ name: 'উত্তর থানা', children: [{ name: 'ইসিই', children: [{ name: 'শহিদুল হল' }] }, { name: 'মেকানিক্যাল' }] }, { name: 'দক্ষিণ থানা' }] } });
+  if (su.status() !== 201) throw new Error('signup ' + su.status());
+  await p.goto(base + '/dashboard'); await p.waitForLoadState('networkidle');
   assert(await p.locator('nav >> text=সাথী লেজার').count() > 0, 'sidebar shows ledgers');
 
   // ---- add single member
