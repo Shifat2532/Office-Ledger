@@ -143,8 +143,10 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.check('text=Department পরিবর্তন করুন');
   await p.fill('input[aria-label="Department"]', 'বাল্ক-বিভাগ');
   await p.click('role=dialog >> button:has-text("সংরক্ষণ")');
-  await p.waitForSelector('td >> text=বাল্ক-বিভাগ');
-  assert(await p.locator('td:text-is("বাল্ক-বিভাগ")').count() === 2, 'bulk edit updated 2');
+  await p.waitForSelector('role=dialog', { state: 'detached' });
+  // Department is no longer a list column (name + unit only); check the stored value.
+  const all = (await (await p.request.get(base + '/api/ledgers/sathi/members?pageSize=100')).json()).items;
+  assert(all.filter((x) => x.department === 'বাল্ক-বিভাগ').length === 2, 'bulk edit updated 2');
   await pick();
   await p.click('button:has-text("ইউনিট পরিবর্তন")');
   await p.selectOption('#tr-unit', { label: '   শহিদুল হল (উপশাখা)' });
