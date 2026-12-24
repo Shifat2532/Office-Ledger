@@ -35,8 +35,14 @@ const [Y, M] = today.split('-').map(Number);
   await p.goto(base + '/dashboard'); await p.waitForLoadState('networkidle');
   await p.locator('aside nav a', { hasText: 'সাথী লেজার' }).first().click();
   await p.waitForURL(/\/ledger\/sathi$/);
-  await p.waitForSelector('h1:has-text("সাথী উপস্থিতি")');
+  await p.waitForSelector('[data-testid=take-controls]');
   assert(true, 'ledger link opens the attendance page');
+  // ---- opening the ledger: the list only (no attendance controls), compact header
+  await p.waitForSelector('[data-testid=roster-row]');
+  assert(await p.locator('[data-testid=roster-row]').count() === people.length && await p.locator('[data-testid=mark-PRESENT]').count() === 0 && await p.locator('[data-testid=take-save]').count() === 0 && await p.locator('[data-testid=take-notes]').count() === 0, 'opening the ledger lists the people without attendance controls');
+  const firstRow = await p.locator('[data-testid=roster-row]').first().boundingBox();
+  assert(firstRow.y < 260, `compact header: the list starts near the top (${Math.round(firstRow.y)} px)`);
+  await p.screenshot({ path: S + 'take-roster.png' });
   assert(await p.inputValue('#ta-date') === today && await p.inputValue('#ta-month') === today.slice(0, 7) && await p.inputValue('#ta-programme') === '', 'defaults: current month, today, no programme yet');
 
   // ---- pick the programme → people grouped by unit
@@ -66,7 +72,7 @@ const [Y, M] = today.split('-').map(Number);
   assert(!(await row(2).locator('[data-testid=mark-late]').isChecked()), 'লেট is cleared when not উপস্থিত');
 
   // ---- unsaved changes: switching programme asks first
-  await p.selectOption('#ta-month', { index: 1 }).catch(() => {});
+  await p.selectOption('#ta-month', { index: 2 }).catch(() => {});
   assert(dialogs >= 1 && await p.inputValue('#ta-month') === today.slice(0, 7), 'leaving with unsaved changes asks (and stays when declined)');
   await p.screenshot({ path: S + 'take-desktop.png', fullPage: true });
 
@@ -143,12 +149,37 @@ const [Y, M] = today.split('-').map(Number);
   await p.selectOption('#ta-programme', { label: 'সাপ্তাহিক বৈঠক' });
   await p.waitForSelector('[data-testid=take-row]');
 
-  // ---- previous month: read-only
-  await p.selectOption('#ta-month', { index: 1 });
-  await p.waitForSelector('text=পুরোনো মাসের উপস্থিতি শুধু দেখা যায়');
+  // ---- previous month: open (no lock); people added this month are not listed there
+  await p.selectOption('#ta-month', { index: 2 });
   assert(await p.inputValue('#ta-date') === `${(await p.inputValue('#ta-month'))}-01`, 'previous month: date moves to that month');
   await p.waitForSelector('text=এই তারিখে কোনো সক্রিয়');
-  assert(await p.locator('[data-testid=take-save]').count() === 0 && await p.locator('[data-testid=rest-present]').count() === 0, 'previous month: read-only, and people added this month are not listed there');
+  assert(await p.locator('text=পুরোনো মাসের').count() === 0 && await p.locator('text=লক').count() === 0, 'previous month is not locked');
+
+  // ---- next month (a January programme held in late December): attendance can be taken ahead
+  await p.selectOption('#ta-month', { index: 0 });
+  const nextFirst = `${await p.inputValue('#ta-month')}-01`;
+  assert(nextFirst > today && await p.inputValue('#ta-date') === nextFirst, 'next month is offered first');
+  await p.waitForSelector('[data-testid=take-row]');
+  await p.locator('[data-testid=take-row]').first().locator('[data-testid=mark-PRESENT]').click();
+  await p.click('[data-testid=take-save]');
+  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');
+  await p.waitForFunction(() => document.querySelector('[data-testid=take-save]')?.disabled);
+  const ahead = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${await p.inputValue('#ta-programme')}&date=${nextFirst}`)).json();
+  assert(ahead.sessionId && ahead.rows[0].status === 'PRESENT' && ahead.readOnly === null, 'attendance taken ahead for next month is saved');
+  const far = new Date(Date.UTC(Number(nextFirst.slice(0, 4)), Number(nextFirst.slice(5, 7)), 1)).toISOString().slice(0, 10);
+  const farRes = await p.request.post(base + '/api/ledgers/sathi/take', { ...H, data: { programmeId: ahead.programme.id, heldOn: far, changes: [{ memberId: ahead.rows[0].memberId, status: 'PRESENT', expectedVersion: null }] } });
+  assert(farRes.status() === 409, `two months ahead is refused (${farRes.status()})`);
+
+  // ---- "+ নতুন প্রোগ্রাম যোগ করুন" in the programme dropdown
+  await p.selectOption('#ta-programme', '__new__');
+  await p.fill('#ta-new-programme', 'দাওয়াতি সভা');
+  await p.click('[data-testid=add-programme] button[type=submit]');
+  await p.waitForSelector('text=প্রোগ্রাম যোগ হয়েছে');
+  await p.waitForFunction(() => document.querySelector('#ta-programme')?.selectedOptions[0]?.textContent === 'দাওয়াতি সভা');
+  await p.waitForSelector('[data-testid=take-row]');
+  assert(await p.locator('[data-testid=add-programme]').count() === 0, 'new programme added from the dropdown and selected');
+  const plist = (await (await p.request.get(base + '/api/ledgers/sathi/programmes?status=ACTIVE')).json()).programmes.map((x) => x.name);
+  assert(plist.includes('দাওয়াতি সভা'), 'the new programme is in the programme list'); 
 
   // ---- phone width
   const phone = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

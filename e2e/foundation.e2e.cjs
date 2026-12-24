@@ -68,10 +68,15 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.goto(base + '/dashboard');
   assert((await p.locator('h1').textContent()).includes('রেডিয়্যান্ট একাডেমি'), 'dashboard shows the account name');
   const nav = await p.locator('aside nav').first().textContent();
-  assert(['সদস্য লেজার', 'সাথী লেজার', 'কর্মী লেজার'].every((l) => nav.includes(l)), 'account sees all three ledgers');
+  const LEDGERS = ['সেক্রেটারিয়েট লেজার', 'দায়িত্বশীল বৈঠক লেজার', 'সদস্য লেজার', 'সাথী লেজার', 'কর্মী লেজার'];
+  assert(LEDGERS.every((l) => nav.includes(l)) && nav.indexOf(LEDGERS[0]) < nav.indexOf(LEDGERS[1]) && nav.indexOf(LEDGERS[1]) < nav.indexOf(LEDGERS[2]), 'account sees all five ledgers, সেক্রেটারিয়েট and দায়িত্বশীল বৈঠক first');
   const dash = await p.locator('main').textContent();
-  assert(['চলতি মাস', 'মোট জনশক্তি', 'সাম্প্রতিক কার্যক্রম', 'দ্রুত কাজ'].every((t) => dash.includes(t)), 'dashboard: current month, total workforce, recent activity, quick actions');
-  assert((await p.locator('[data-testid=month-attendance]').count()) === 3 && dash.includes('এ মাসে এখনো কোনো প্রোগ্রাম হয়নি'), 'dashboard: attendance summary per ledger (empty month)');
+  assert(dash.includes('মোট জনশক্তি') && (await p.locator('[data-testid=workforce-total]').textContent()).includes('০ জন'), 'dashboard: total workforce');
+  const counts = await p.locator('[data-testid^=workforce-]:not([data-testid=workforce-total])').allTextContents();
+  assert(['সেক্রেটারিয়েট সংখ্যা', 'দায়িত্বশীল সংখ্যা', 'সদস্য সংখ্যা', 'সাথী সংখ্যা', 'কর্মী সংখ্যা'].every((t, i) => counts[i]?.startsWith(t)), `dashboard: a count for each ledger (${counts.join(' | ')})`);
+  const buttons = await p.locator('[data-testid=ledger-button]').allTextContents();
+  assert(JSON.stringify(buttons) === JSON.stringify(LEDGERS), `dashboard: one button per ledger (${buttons.join(' | ')})`);
+  assert(!['সাম্প্রতিক কার্যক্রম', 'এ মাসের', 'দ্রুত কাজ', 'চলতি মাস'].some((t) => dash.includes(t)) && !/ইউনিট/.test(dash), 'dashboard: no units, monthly attendance or recent activity');
   assert(!dash.includes('পরবর্তী ধাপে যুক্ত হবে'), 'no stale "coming in a later phase" text');
   await p.screenshot({ path: S + 'p1-dashboard.png', fullPage: true });
 
@@ -125,10 +130,12 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   }
   await lctx.close();
 
-  // ---- dashboard activity (audit log)
+  // ---- dashboard ledger button opens the ledger
   await p.goto(base + '/dashboard');
-  const activity = (await p.locator('ul li').allTextContents()).join(' | ');
-  assert(activity.length > 0, 'dashboard shows recent activity');
+  await p.locator('[data-testid=ledger-button]', { hasText: 'দায়িত্বশীল বৈঠক লেজার' }).click();
+  await p.waitForURL(/\/ledger\/dayittoshil$/);
+  await p.waitForSelector('[data-testid=take-controls]');
+  assert(true, 'dashboard button opens the দায়িত্বশীল বৈঠক ledger');
 
   // ---- logout / wrong password / login
   await p.click('text=লগআউট');

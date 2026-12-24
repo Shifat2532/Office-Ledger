@@ -3,7 +3,7 @@ import type { Matrix, NotesByKind } from "../services/reports";
 import { groupRows, monthsLabel, type GroupLevel } from "./html";
 import { BN_MONTHS } from "@/lib/bn";
 import { commentText } from "@/lib/report-comments";
-import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_TITLE, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE } from "@/lib/org-levels";
 
 /*
  * Excel version of the report: one formatted sheet with frozen header rows and
@@ -37,7 +37,7 @@ export async function renderReportXlsx(
   const tail = ["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "মন্তব্য"];
   const nCols = fixed.length + m.sessions.length + tail.length;
 
-  ws.addRow([`${ledger} কার্য বিবরণী — ${monthsLabel(m)}`]).font = { name: FONT, bold: true, size: 14 };
+  ws.addRow([`${LEDGER_TITLE[m.ledger]} কার্য বিবরণী — ${monthsLabel(m)}`]).font = { name: FONT, bold: true, size: 14 };
   ws.addRow([`${LEVEL_LABEL_POSSESSIVE[m.scopeLevel]} নামঃ ${m.accountName}`, "", "", "", `মোট ${ledger} সংখ্যাঃ ${m.summary.workforce} জন`]);
   const filt = [m.programmeFilter ? `প্রোগ্রাম: ${m.programmeFilter.name}` : "", m.unitFilter ? `ইউনিট: ${m.unitFilter.path}` : ""].filter(Boolean).join(" · ");
   ws.addRow([filt || " "]);

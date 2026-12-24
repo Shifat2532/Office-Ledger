@@ -1,31 +1,45 @@
 import type { LedgerType } from "@prisma/client";
 import type { Tx } from "../db";
 import { AppError } from "../errors";
-import { monthStartISO, toDate, todayISO } from "@/lib/dates";
+import { endOfNextMonthISO, toDate, todayISO } from "@/lib/dates";
 
 /**
- * Central history-lock policy.
+ * Central date policy for attendance.
  *
- * Rule today: everything dated before the first day of the current month
- * (Asia/Dhaka) is locked — sessions there cannot be created, moved or deleted,
- * and workforce changes may not alter their rosters.
+ * Rule (changed December 2026 at the owner's request): no month is locked any
+ * more. Attendance of earlier months can be taken and corrected, sessions there
+ * can be created, and workforce changes may be back-dated. Attendance can also be
+ * taken ahead of time up to the end of the next month (a January programme is
+ * often held in late December). Every change is still audit-logged, recorded
+ * attendance can never contradict a member's dates (database triggers), and the
+ * attendance event log stays append-only.
  *
- * Future: an *approved* HistoryCorrection (requested by one user, approved by a
- * different user holding the HISTORY_CORRECTION permission, unexpired, covering the
- * date range and ledger) can unlock a specific range. Services accept an optional
- * `correctionId`, but no API or UI passes one yet, and no API grants the
- * permission — so historical data cannot currently be changed by anyone.
+ * The correction workflow below (authorizeHistoricalChange) is kept for a future
+ * lock; with the earliest allowed date as boundary it is never reached.
  */
 
 export const HISTORY_CORRECTION = "HISTORY_CORRECTION";
 
-/** First unlocked day (YYYY-MM-DD). Dates strictly before this are locked. */
-export function lockBoundary(now = new Date()): string {
-  return monthStartISO(todayISO(now));
+/** Earliest date the app accepts (dates are validated to years 2000–2100). */
+export const EARLIEST_DATE = "2000-01-01";
+
+/** First unlocked day (YYYY-MM-DD). Dates strictly before this are locked: none now. */
+export function lockBoundary(): string {
+  return EARLIEST_DATE;
 }
 
-export function isLockedDate(iso: string, now = new Date()): boolean {
-  return iso < lockBoundary(now);
+export function isLockedDate(iso: string): boolean {
+  return iso < lockBoundary();
+}
+
+/** Latest date attendance may be taken for: the last day of next month. */
+export function latestAttendanceDate(now = new Date()): string {
+  return endOfNextMonthISO(todayISO(now));
+}
+
+/** True when a date is too far ahead to take attendance for. */
+export function isTooFarAhead(iso: string, now = new Date()): boolean {
+  return iso > latestAttendanceDate(now);
 }
 
 export type HistoryActor = { accountId: string; userId: string; permissions?: string[] };

@@ -176,7 +176,7 @@ describe("Excel import confirm", () => {
     expect((await listMembers(ctx, "SATHI", {})).total).toBe(1);
   });
 
-  it("never changes attendance, joining dates or past months", async () => {
+  it("never changes recorded attendance or joining dates; back-dated new people are allowed", async () => {
     const { ctx, u, accountId } = await setup();
     const a = await createMember(ctx, "SATHI", { orgUnitId: u.w1, name: "উপস্থিত ভাই", joiningDate: OLD });
     const s = await insertSession(accountId, u.w1, addDaysISO(LAST_MONTH, 3));
@@ -189,11 +189,10 @@ describe("Excel import confirm", () => {
       [null, "পুরনো নতুন", "উত্তর থানা / ওয়ার্ড ১", null, null, null, LAST_MONTH, null], // back-dated new
     ]);
     const p = await createImportPreview(ctx, "SATHI", buf, "x.xlsx");
-    expect(p.rows.every((r) => r.status === "ERROR")).toBe(true);
-    expect(p.rows[0]!.errors[0]!.column).toBe("ইউনিট পরিবর্তনের কার্যকর তারিখ");
+    expect(p.rows.map((r) => r.status === "ERROR")).toEqual([true, true, false]);
+    expect(p.rows[0]!.errors[0]!.column).toBe("ইউনিট পরিবর্তনের কার্যকর তারিখ"); // would contradict recorded attendance
     expect(p.rows[1]!.errors.some((e) => e.message.includes("যোগদানের তারিখ পরিবর্তন করা যায় না"))).toBe(true);
-    expect(p.rows[2]!.errors[0]!.column).toBe("যোগদানের তারিখ");
-    expect((await confirmImport(ctx, p.batchId, { skipErrorRows: true })).created).toBe(0);
+    expect((await confirmImport(ctx, p.batchId, { skipErrorRows: true })).created).toBe(1); // earlier months are open
 
     // a valid name update leaves attendance byte-for-byte identical
     const p2 = await createImportPreview(ctx, "SATHI", await xlsx([[a.code, "উপস্থিত ভাই (সংশোধিত)", "উত্তর থানা / ওয়ার্ড ১", null, null, null, OLD, null]]), "y.xlsx");

@@ -4,7 +4,7 @@ import type { Cell, Matrix } from "../services/reports";
 import type { NotesByKind } from "../services/reports";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
 import { commentText } from "@/lib/report-comments";
-import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_TITLE, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } from "@/lib/org-levels";
 
 /*
  * Printable report (A4 portrait) modelled on the paper "কার্য বিবরণী":
@@ -181,7 +181,7 @@ export function renderReportHtml(
   const filters = [m.programmeFilter ? `প্রোগ্রাম: ${esc(m.programmeFilter.name)}` : "", m.unitFilter ? `ইউনিট: ${esc(m.unitFilter.path)}` : ""].filter(Boolean).join(" · ");
   const stamp = new Intl.DateTimeFormat("bn-BD", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dhaka" }).format(opts.generatedAt);
 
-  return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(ledger)} কার্য বিবরণী</title>
+  return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(LEDGER_TITLE[m.ledger])} কার্য বিবরণী</title>
 <style>
 ${fonts()}
 @page { size: A4 portrait; margin: 10mm 9mm 12mm; }
@@ -228,7 +228,7 @@ table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-br
 .legend span { margin-right: 12px; }
 .foot { font-size: 7.5pt; color: #777; margin-top: 6px; }
 </style></head><body>
-<h1>${esc(ledger)} কার্য বিবরণী- ${yearsLabel(m)}</h1>
+<h1>${esc(LEDGER_TITLE[m.ledger])} কার্য বিবরণী- ${yearsLabel(m)}</h1>
 <div class="meta">
 <p>${esc(levelPos)} নামঃ ${esc(m.accountName)}</p>
 <p>মাসের নামঃ ${esc(monthsLabel(m))}</p>

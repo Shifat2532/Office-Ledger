@@ -31,7 +31,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   // ---- add single member: the form asks only for name and unit
   await p.click('text=সাথী লেজার >> nth=0');
   await p.waitForURL(/\/ledger\/sathi$/);
-  await p.waitForSelector('h1:has-text("সাথী উপস্থিতি")');
+  await p.waitForSelector('[data-testid=take-controls]');
   log('ok ledger link opens the attendance page');
   await p.goto(base + '/ledger/sathi/members');
   await p.waitForSelector('text=কোনো সাথী পাওয়া যায়নি');
@@ -210,7 +210,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
     ['/ledger/sathi/by-unit', 'm-by-unit', 'text=মোট ৩২'],
     ['/ledger/sathi/import', 'm-import', 'text=Template'],
     ['/ledger/sathi/bulk-add', 'm-bulk', 'text=সারি ১'],
-    ['/dashboard', 'm-dashboard', 'text=লেজার ও এ মাসের উপস্থিতি'],
+    ['/dashboard', 'm-dashboard', 'text=মোট জনশক্তি'],
   ]) {
     await mp.goto(base + path); await mp.waitForSelector(wait);
     const sw = await mp.evaluate(() => document.documentElement.scrollWidth);

@@ -7,7 +7,7 @@ import { createMember } from "@/server/services/members";
 import { createProgramme } from "@/server/services/programmes";
 import { getTakeSheet, takeAttendance } from "@/server/services/take-attendance";
 import { generateReport } from "@/server/reports/generate";
-import { addDaysISO, monthStartISO, todayISO } from "@/lib/dates";
+import { addDaysISO, endOfNextMonthISO, monthStartISO, todayISO } from "@/lib/dates";
 import { commentText } from "@/lib/report-comments";
 import { makeAccount } from "./helpers";
 
@@ -89,17 +89,28 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     expect(await db.attendance.count({ where: { sessionId: first.sessionId } })).toBe(0);
   });
 
-  it("refuses future dates, locked past months, long comments and other ledgers' programmes", async () => {
+  it("open up to the end of next month (refused after), earlier months open; refuses long comments and other ledgers' programmes", async () => {
     const { a, ids, p } = await setup();
     const change = [{ memberId: ids.j, status: "PRESENT", expectedVersion: null }];
-    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: addDaysISO(TODAY, 1), changes: change }))).code).toBe("CONFLICT");
-    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: PREV, changes: change }))).code).toBe("FORBIDDEN");
-    expect((await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: PREV })).readOnly).toBe("LOCKED");
+    const LATEST = endOfNextMonthISO(TODAY);
+    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: addDaysISO(LATEST, 1), changes: change }))).code).toBe("CONFLICT");
+    expect((await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: addDaysISO(LATEST, 1) })).readOnly).toBe("FUTURE");
+    expect((await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: LATEST })).readOnly).toBe(null);
+    expect((await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: PREV })).readOnly).toBe(null);
     expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, changes: [{ ...change[0], note: "ক".repeat(201) }] }))).code).toBe("VALIDATION");
     const kp = await createProgramme(a.ctx, "KORMI", { name: "কর্মী বৈঠক" });
     expect((await err(getTakeSheet(a.ctx, "SATHI", { programmeId: kp.id, date: TODAY }))).code).toBe("NOT_FOUND");
     expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: kp.id, heldOn: TODAY, changes: change }))).code).toBe("NOT_FOUND");
     expect(await db.programmeSession.count({ where: { accountId: a.accountId } })).toBe(0);
+    // Ahead of time (a January programme held in late December): saved, counted in that month's report.
+    const r = await takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: LATEST, changes: change });
+    expect(r.created).toBe(true);
+    const rep = (await generateReport(a.ctx, "SATHI", "monthly", "json", { year: LATEST.slice(0, 4), month: String(Number(LATEST.slice(5, 7))) })).body as {
+      sessions: { future: boolean }[];
+      summary: { present: number };
+    };
+    expect(rep.sessions[0]!.future).toBe(false);
+    expect(rep.summary.present).toBe(1);
   });
 
   it("the database refuses a comment longer than 200 characters", async () => {
@@ -179,12 +190,11 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     const logs = await db.auditLog.findMany({ where: { accountId: a.accountId, action: "session.notes" } });
     expect(logs.map((l) => (l.after as { kind: string }).kind).sort()).toEqual(["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO", "SIDDHANTO"]);
 
-    // Validation: too long a line, unknown box, nothing to save; locked months stay read-only.
+    // Validation: too long a line, unknown box, nothing to save, too far ahead.
     expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: { KORMOSUCHI: "ক".repeat(1001) } }))).code).toBe("VALIDATION");
     expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: { OTHER: "x" } }))).code).toBe("VALIDATION");
     expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: {} }))).code).toBe("VALIDATION");
-    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: PREV, notes: { KORMOSUCHI: "x" } }))).code).toBe("FORBIDDEN");
-    expect(await db.programmeSession.count({ where: { accountId: a.accountId, heldOn: new Date(PREV) } })).toBe(0);
+    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: addDaysISO(endOfNextMonthISO(TODAY), 1), notes: { KORMOSUCHI: "x" } }))).code).toBe("CONFLICT");
 
     // Reports: JSON, preview / PDF HTML (escaped, with date + programme) and Excel.
     const q = { year: TODAY.slice(0, 4), month: String(Number(TODAY.slice(5, 7))) };

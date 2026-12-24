@@ -7,7 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
 import { formatBnDate } from "@/lib/dates";
-import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_TITLE, type LedgerKey } from "@/lib/org-levels";
 import { Alert, Badge, Button, Card, Field, Input, Modal, Spinner } from "@/components/ui";
 import { ledgerApi } from "@/components/ledger/shared";
 
@@ -79,7 +79,7 @@ export function ProgrammesManager({ ledger }: { ledger: LedgerKey }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">প্রোগ্রাম তালিকা</h1>
-          <p className="text-sm text-slate-500">{label} লেজারের প্রোগ্রাম। উপস্থিতি নেওয়ার সময় এগুলো থেকে বাছাই করা হবে।</p>
+          <p className="text-sm text-slate-500">{LEDGER_TITLE[ledger]} লেজারের প্রোগ্রাম। উপস্থিতি নেওয়ার সময় এগুলো থেকে বাছাই করা হবে।</p>
         </div>
         <Button onClick={() => setDialog({ kind: "form" })}>
           <Plus className="size-4" /> নতুন প্রোগ্রাম

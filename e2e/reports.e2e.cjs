@@ -58,13 +58,11 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   assert(dates.length === 2 && dates.every((d) => /^[০-৯]{2}\/[০-৯]{2}$/.test(d)), 'separate programme date row');
   const card = async (l) => (await p.locator(`[data-label="${l}"]`).textContent());
   log('summary present/late/unmarked:', await card('উপস্থিত (লেটসহ)'), await card('লেট'), await card('এখনো নেওয়া হয়নি'));
-  // Dashboard shows the same current-month numbers as the monthly report.
-  const rep = { present: await card('উপস্থিত (লেটসহ)'), late: await card('লেট'), leave: await card('ছুটি'), absent: await card('ছুটি ছাড়া অনুপস্থিত') };
+  // Dashboard: the সাথী count equals the active সাথী in the ledger API.
+  const activeSathi = (await (await p.request.get(base + '/api/ledgers/sathi/members?pageSize=1')).json()).total;
   await p.goto(base + '/dashboard');
-  const sathi = p.locator('a[href="/ledger/sathi"] [data-testid=month-attendance]');
-  const dv = async (l) => (await sathi.locator(`[data-label="${l}"] dd`).textContent());
-  const dash = { present: await dv('উপস্থিত (লেটসহ)'), late: await dv('লেট'), leave: await dv('ছুটি'), absent: await dv('অনুপস্থিত') };
-  assert(JSON.stringify(dash) === JSON.stringify(rep), `dashboard attendance summary matches the monthly report ${JSON.stringify(dash)}`);
+  const dashSathi = await p.locator('[data-testid=workforce-SATHI] dd').textContent();
+  assert(dashSathi === String(activeSathi).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[d]), `dashboard সাথী count matches the list (${dashSathi} / ${activeSathi})`);
   await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
   assert((await p.locator('[data-testid=report-meta]').textContent()).includes('প্রযোজ্য নয়'), 'not-applicable count shown separately from unmarked');
 

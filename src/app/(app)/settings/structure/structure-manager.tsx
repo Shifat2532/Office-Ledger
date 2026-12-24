@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
-import { childLevel, LEVEL_LABEL, type OrgLevelKey } from "@/lib/org-levels";
+import { childLevel, LEVEL_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Alert, Badge, Button, Card, Input, Modal, Spinner } from "@/components/ui";
 
 export type Unit = {
@@ -14,7 +14,7 @@ export type Unit = {
   parentId: string | null;
   level: OrgLevelKey;
   name: string;
-  ledgerType: "SODOSSO" | "SATHI" | "KORMI" | null;
+  ledgerType: LedgerKey | null;
   sortOrder: number;
   archivedAt: string | null;
   memberCount: number;

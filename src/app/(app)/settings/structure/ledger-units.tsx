@@ -6,12 +6,12 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
-import { LEDGER_LABEL } from "@/lib/org-levels";
+import { LEDGER_TITLE as LEDGER_LABEL, LEDGER_TYPES, type LedgerKey } from "@/lib/org-levels";
 import { Button, Card, Spinner } from "@/components/ui";
 import { RemoveDialog, RenameDialog, RestoreDialog, StructureManager, type Impact, type Unit } from "./structure-manager";
 
-type Ledger = "SODOSSO" | "SATHI" | "KORMI";
-const LEDGERS: Ledger[] = ["SODOSSO", "SATHI", "KORMI"];
+type Ledger = LedgerKey;
+const LEDGERS: Ledger[] = [...LEDGER_TYPES];
 
 type Dialog = { kind: "rename"; unit: Unit } | { kind: "remove"; unit: Unit; impact: Impact | null } | { kind: "restore"; unit: Unit } | null;
 

@@ -176,13 +176,17 @@ export async function buildMatrix(
     for (let i = 0; i < sessionDates.length; i++) {
       const d = sessionDates[i]!;
       if (!unitOn(m, d, allowedBySession[i]!)) continue;
-      row.cells[i] = d > today ? "F" : (own?.[i] ?? "U");
+      row.cells[i] = own?.[i] ?? (d > today ? "F" : "U");
       const note = ownNotes?.get(i);
       if (note) row.comments.push({ i, note });
     }
     rows.set(m.personId, row);
   }
   const order = new Map(tree.ordered.map((u, i) => [u.id, i]));
+  // Attendance may be taken ahead (up to the end of next month): a later session counts once marked.
+  const markedAhead = new Set<number>();
+  for (const arr of statusByMember.values()) arr.forEach((st, i) => st && markedAhead.add(i));
+  for (const r of rows.values()) r.cells = r.cells.map((c, i) => (c === "F" && markedAhead.has(i) ? "U" : c));
   const list = [...rows.values()]
     .filter((r) => rowUnits.has(r.unitId))
     .sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(a, b));
@@ -203,7 +207,7 @@ export async function buildMatrix(
     unitFilter,
     programmeFilter,
     units: unitsDTO(tree),
-    sessions: sessions.map((s) => {
+    sessions: sessions.map((s, si) => {
       const d = toISODate(s.heldOn);
       return {
         id: s.id,
@@ -214,7 +218,7 @@ export async function buildMatrix(
         month: Number(d.slice(5, 7)),
         title: s.title,
         unitName: s.orgUnit.name,
-        future: d > today,
+        future: d > today && !markedAhead.has(si),
       };
     }),
     rows: list.map((r) => ({

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { todayISO } from "@/lib/dates";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
-import { LEDGER_LABEL, ledgersForLevel, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, ledgersForLevel, PROMOTION_LEDGERS, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Alert, Button, Field, Input, Modal, Select } from "@/components/ui";
 import { DuplicateList, ledgerApi, UnitSelect, type DuplicateCandidate, type Member, type UnitOption } from "./shared";
 
@@ -273,7 +273,7 @@ export function ChangeLedgerDialog({
   onClose: () => void;
   onDone: (m: Member) => void;
 }) {
-  const options = ledgersForLevel(scopeLevel).filter((l) => l !== member.ledgerType);
+  const options = ledgersForLevel(scopeLevel).filter((l) => l !== member.ledgerType && (PROMOTION_LEDGERS as readonly LedgerKey[]).includes(l));
   const [toLedger, setLedger] = useState<LedgerKey | "">(options[0] ?? "");
   const [effectiveDate, setDate] = useState(todayISO());
   const [orgUnitId, setUnit] = useState(member.unitId);

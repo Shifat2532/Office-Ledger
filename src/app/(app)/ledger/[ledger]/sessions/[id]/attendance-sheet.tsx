@@ -290,7 +290,7 @@ export function AttendanceSheet({ ledger, sessionId }: { ledger: LedgerKey; sess
           <Lock className="mr-1 inline size-4" /> এই সেশন পুরোনো মাসের — উপস্থিতি লক করা, শুধু দেখা যাবে।
         </Alert>
       )}
-      {sheet.readOnlyReason === "FUTURE" && <Alert tone="amber">এই সেশনের তারিখ এখনো আসেনি। নির্ধারিত দিনে উপস্থিতি নেওয়া যাবে।</Alert>}
+      {sheet.readOnlyReason === "FUTURE" && <Alert tone="amber">এই সেশনের তারিখ অনেক পরে। পরের মাসের শেষ দিন পর্যন্ত আগাম উপস্থিতি নেওয়া যায়।</Alert>}
 
       <SummaryCards c={summary} totalLabel={`মোট ${label}`} />
 

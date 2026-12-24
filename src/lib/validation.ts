@@ -1,3 +1,4 @@
+import { LEDGER_TYPES } from "./org-levels";
 import { z } from "zod";
 import { ORG_LEVELS } from "./org-levels";
 
@@ -62,7 +63,7 @@ export const loginSchema = z.object({
   password: z.string().min(1, "পাসওয়ার্ড আবশ্যক").max(128),
 });
 
-const ledgerEnum = z.enum(["SODOSSO", "SATHI", "KORMI"], { message: "অবৈধ খাতা" });
+const ledgerEnum = z.enum(LEDGER_TYPES, { message: "অবৈধ খাতা" });
 
 export const addUnitsSchema = z.object({
   parentId: z.string().uuid(),

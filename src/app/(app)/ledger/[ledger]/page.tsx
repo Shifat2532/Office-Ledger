@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { ledgerFromSlug, LEDGER_LABEL } from "@/lib/org-levels";
+import { ledgerFromSlug, LEDGER_TITLE } from "@/lib/org-levels";
 import { requirePageAuth } from "@/server/auth/page-auth";
 import { TakeAttendance } from "./take-attendance";
 
 export async function generateMetadata({ params }: { params: Promise<{ ledger: string }> }): Promise<Metadata> {
   const l = ledgerFromSlug((await params).ledger);
-  return { title: l ? `${LEDGER_LABEL[l]} উপস্থিতি` : "লেজার" };
+  return { title: l ? `${LEDGER_TITLE[l]} লেজার` : "লেজার" };
 }
 
 /** Opening a ledger goes straight to taking attendance. */

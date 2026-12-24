@@ -35,6 +35,8 @@ enum UserRole {
 }
 
 enum LedgerType {
+  SECRETARIAT
+  DAYITTOSHIL
   SODOSSO
   SATHI
   KORMI

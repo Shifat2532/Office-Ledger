@@ -136,7 +136,7 @@ const otherDay = `${today.slice(0, 8)}${D > 1 ? '01' : '02'}`;
   await p.waitForSelector('li >> text=সাথী সভা');
   log('ok archive → restore');
 
-  // ---- delete an empty session; previous month is locked
+  // ---- delete an empty session; previous month is open (no history lock)
   await p.goto(base + '/ledger/sathi/sessions');
   await p.waitForSelector('text=মোট ৪টি সেশন');
   await p.locator('button[aria-label="সেশন মুছুন"]').first().click();
@@ -144,9 +144,10 @@ const otherDay = `${today.slice(0, 8)}${D > 1 ? '01' : '02'}`;
   await p.waitForSelector('text=মোট ৩টি সেশন');
   log('ok empty session deleted');
   await p.click('button[aria-label="আগের মাস"]');
-  await p.waitForSelector(`text=${MONTHS[(M + 10) % 12]} ${bn(M === 1 ? Y - 1 : Y)} লক করা`);
-  assert(await p.locator('button:has-text("নতুন সেশন")').isDisabled(), 'locked past month: new session disabled');
-  await p.screenshot({ path: S + 'p3-locked-month.png', fullPage: true });
+  await p.waitForSelector(`text=${MONTHS[(M + 10) % 12]} ${bn(M === 1 ? Y - 1 : Y)}`);
+  await p.waitForLoadState('networkidle');
+  assert(await p.locator('text=লক করা').count() === 0 && !(await p.locator('button:has-text("নতুন সেশন")').isDisabled()), 'past month is open: new session allowed, nothing locked');
+  await p.screenshot({ path: S + 'p3-past-month.png', fullPage: true });
 
   // ---- mobile
   const m = await b.newContext({ viewport: { width: 390, height: 844 } });

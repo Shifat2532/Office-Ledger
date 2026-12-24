@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CalendarCheck, ChevronRight, FileSpreadsheet, FileStack, FileText, History, ListChecks, MoreVertical, Users } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { LEDGER_LABEL, LEDGER_SLUG, type LedgerKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_SLUG, LEDGER_TITLE, type LedgerKey } from "@/lib/org-levels";
 
 /**
  * The ledger's top bar: its name (back to taking attendance) on the left and a ⋮ menu
@@ -17,6 +17,7 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
   const box = useRef<HTMLDivElement>(null);
   const base = `/ledger/${LEDGER_SLUG[ledger]}`;
   const label = LEDGER_LABEL[ledger];
+  const title = LEDGER_TITLE[ledger];
   const items = [
     { href: base, label: "উপস্থিতি নিন", icon: CalendarCheck },
     { href: `${base}/sessions`, label: "আগের উপস্থিতি", icon: History },
@@ -46,7 +47,7 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
     <div className="flex items-center justify-between gap-2">
       <p className="flex min-w-0 items-center gap-1 text-sm text-slate-500">
         <Link href={base} className="shrink-0 font-medium text-brand-800 hover:underline">
-          {label} লেজার
+          {title} লেজার
         </Link>
         {current && (
           <>
@@ -59,7 +60,7 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
         <button
           type="button"
           className="flex size-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
-          aria-label={`${label} লেজার: আরও অপশন`}
+          aria-label={`${title} লেজার: আরও অপশন`}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
@@ -70,7 +71,7 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
         {open && (
           <nav
             role="menu"
-            aria-label={`${label} লেজার মেনু`}
+            aria-label={`${title} লেজার মেনু`}
             className="absolute right-0 z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
           >
             {items.map((it) => (

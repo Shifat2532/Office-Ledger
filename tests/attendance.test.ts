@@ -6,7 +6,7 @@ import { createProgramme } from "@/server/services/programmes";
 import { createSession } from "@/server/services/sessions";
 import { createMember, deactivateMember, transferMember } from "@/server/services/members";
 import type { LedgerCtx } from "@/server/services/scope";
-import { addDaysISO, monthStartISO, todayISO } from "@/lib/dates";
+import { addDaysISO, endOfNextMonthISO, monthStartISO, todayISO } from "@/lib/dates";
 import { insertSession, makeAccount, ownerDb, unitByName } from "./helpers";
 
 const err = async (p: Promise<unknown>) => {
@@ -197,16 +197,19 @@ describe("roster follows joining date, deactivation and assignment history", () 
 });
 
 describe("history lock and future sessions", () => {
-  it("past-month sheets are read-only; future sessions cannot be marked yet", async () => {
+  it("earlier months stay open; attendance can be taken ahead up to the end of next month, not later", async () => {
     const { ctx, accountId, m, u, prog } = await setup();
     const past = await insertSession(accountId, u.root, addDaysISO(LAST_MONTH, 2));
     const sheet = await getSheet(ctx, past.id);
-    expect(sheet).toMatchObject({ canMark: false, readOnlyReason: "LOCKED" });
-    const e = await err(saveAttendance(ctx, past.id, { changes: [change(m.w1a.id, "PRESENT")] }));
-    expect((e.details as { reason: string }).reason).toBe("PAST_MONTH_LOCKED");
-    const future = await createSession(ctx, "SATHI", { programmeId: prog.id, heldOn: addDaysISO(TODAY, 3) });
-    expect((await getSheet(ctx, future.id)).readOnlyReason).toBe("FUTURE");
-    expect((await err(saveAttendance(ctx, future.id, { changes: [change(m.w1a.id, "PRESENT")] }))).code).toBe("CONFLICT");
+    expect(sheet).toMatchObject({ canMark: true, readOnlyReason: null });
+    expect((await saveAttendance(ctx, past.id, { changes: [change(m.w1a.id, "PRESENT")] })).applied).toHaveLength(1);
+    const nextMonthEnd = endOfNextMonthISO(TODAY);
+    const ahead = await createSession(ctx, "SATHI", { programmeId: prog.id, heldOn: nextMonthEnd });
+    expect((await getSheet(ctx, ahead.id)).readOnlyReason).toBe(null);
+    expect((await saveAttendance(ctx, ahead.id, { changes: [change(m.w1a.id, "PRESENT")] })).applied).toHaveLength(1);
+    const tooFar = await createSession(ctx, "SATHI", { programmeId: prog.id, heldOn: addDaysISO(nextMonthEnd, 1) });
+    expect((await getSheet(ctx, tooFar.id)).readOnlyReason).toBe("FUTURE");
+    expect((await err(saveAttendance(ctx, tooFar.id, { changes: [change(m.w1a.id, "PRESENT")] }))).code).toBe("CONFLICT");
   });
 });
 

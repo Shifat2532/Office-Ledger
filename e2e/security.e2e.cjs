@@ -47,7 +47,7 @@ const X = {
 
   // ---- visit every page that renders those values
   const pages = [
-    ['/dashboard', 'text=সাম্প্রতিক কার্যক্রম'],
+    ['/dashboard', 'text=মোট জনশক্তি'],
     ['/settings/structure', `text=${'ইউনিট'}`],
     ['/ledger/sathi/members', '[data-member], td'],
     [`/ledger/sathi/members/${m.id}`, 'text=সম্পূর্ণ ইতিহাস'],
@@ -109,8 +109,8 @@ const X = {
   await p.click('button[type=submit]');
   await p.waitForURL('**/dashboard');
   log('ok new password works');
-  await p.waitForSelector('text=পাসওয়ার্ড পরিবর্তন');
-  log('ok password change appears in recent activity');
+  await p.waitForSelector('text=মোট জনশক্তি');
+  log('ok dashboard after the new login');
 
   // ---- sign-up closed (second server with ALLOW_SIGNUP unset)
   if (closed) {

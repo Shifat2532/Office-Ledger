@@ -1,23 +1,22 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCheck, ListChecks, RotateCcw, Users } from "lucide-react";
+import { CheckCheck, ListChecks, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
-import { todayISO } from "@/lib/dates";
-import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
+import { endOfNextMonthISO, todayISO } from "@/lib/dates";
+import { LEDGER_LABEL, LEDGER_TITLE, type LedgerKey } from "@/lib/org-levels";
 import { Alert, Button, Card, Field, Input, Select, Spinner } from "@/components/ui";
-import { ledgerApi, ledgerPath } from "@/components/ledger/shared";
+import { ledgerApi } from "@/components/ledger/shared";
 
 type Status = "PRESENT" | "LATE" | "LEAVE" | "ABSENT";
 type Mark = "PRESENT" | "LEAVE" | "ABSENT" | null;
 type Row = { memberId: string; code: string; name: string; unitId: string; status: Status | null; note: string | null; version: string | null };
 type Sheet = {
   sessionId: string | null;
-  programme: { id: string; name: string };
+  programme: { id: string; name: string } | null;
   date: string;
   readOnly: "LOCKED" | "FUTURE" | null;
   units: { id: string; path: string; name: string }[];
@@ -57,8 +56,11 @@ const lastDay = (ym: string) => {
   return `${ym}-${String(new Date(y!, m!, 0).getDate()).padStart(2, "0")}`;
 };
 
+const NEW_PROGRAMME = "__new__";
+
 /**
- * "উপস্থিতি নিন": the ledger's main page. Pick month, date and programme; mark each
+ * "উপস্থিতি নিন": the ledger's main page. It opens with the list of people only; once a
+ * programme is picked (or added from the same dropdown) each person can be marked
  * person উপস্থিত / ছুটি / অনুপস্থিত (+ লেট as a marker on উপস্থিত) with an optional
  * মন্তব্য; nothing is stored until "সংরক্ষণ করুন". Opening the page always starts a
  * new selection; a programme + date that was already taken opens for correction.
@@ -66,8 +68,10 @@ const lastDay = (ym: string) => {
 export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial?: { programmeId: string; date: string } }) {
   const label = LEDGER_LABEL[ledger];
   const today = todayISO();
+  // Attendance can be taken for any earlier month and ahead up to the end of next month.
+  const latest = endOfNextMonthISO(today);
   // "আগের উপস্থিতি" opens a saved programme + date here; otherwise a fresh selection.
-  const start = initial && initial.date <= today ? initial : null;
+  const start = initial && initial.date <= latest ? initial : null;
   const [month, setMonth] = useState(monthOf(start?.date ?? today));
   const [date, setDate] = useState(start?.date ?? today);
   const [programmeId, setProgrammeId] = useState(start?.programmeId ?? "");
@@ -77,35 +81,43 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [notes, setNotes] = useState<Record<NoteKind, string>>({ KORMOSUCHI: "", PORAMORSHO: "", SIDDHANTO: "" });
   const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null); // name of a new programme being typed
+  const [addBusy, setAddBusy] = useState(false);
 
-  // Last 12 months up to the current one.
+  // Next month, the current one and the 24 before it.
   const months = useMemo(() => {
     const out: string[] = [];
-    const [y, m] = monthOf(today).split("-").map(Number);
-    for (let i = 0; i < 12; i++) {
+    const [y, m] = monthOf(latest).split("-").map(Number);
+    for (let i = 0; i < 26; i++) {
       const d = new Date(y!, m! - 1 - i, 1);
       out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
     }
     if (!out.includes(month)) out.push(month);
     return out;
-  }, [today, month]);
+  }, [latest, month]);
   // A saved session of a programme that is no longer active still opens (read or correct).
   const options = useMemo(() => {
     const list = programmes ?? [];
-    return sheet && !list.some((p) => p.id === sheet.programme.id) ? [...list, sheet.programme] : list;
+    return sheet?.programme && !list.some((p) => p.id === sheet.programme!.id) ? [...list, sheet.programme] : list;
   }, [programmes, sheet]);
 
+  const loadProgrammes = useCallback(
+    () =>
+      api<{ programmes: Programme[] }>(`${ledgerApi(ledger)}/programmes?status=ACTIVE`)
+        .then((r) => setProgrammes(r.programmes))
+        .catch(() => setProgrammes([])),
+    [ledger],
+  );
   useEffect(() => {
-    api<{ programmes: Programme[] }>(`${ledgerApi(ledger)}/programmes?status=ACTIVE`)
-      .then((r) => setProgrammes(r.programmes))
-      .catch(() => setProgrammes([]));
-  }, [ledger]);
+    void loadProgrammes();
+  }, [loadProgrammes]);
 
+  // Without a programme the API returns the list of people only (nothing can be marked).
   const load = useCallback(async () => {
-    if (!programmeId || !date) return setSheet(null);
+    if (!date) return setSheet(null);
     setLoading(true);
     try {
-      const s = await api<Sheet>(`${ledgerApi(ledger)}/take?programmeId=${programmeId}&date=${date}`);
+      const s = await api<Sheet>(`${ledgerApi(ledger)}/take?${programmeId ? `programmeId=${programmeId}&` : ""}date=${date}`);
       setSheet(s);
       setEdits(Object.fromEntries(s.rows.map((r) => [r.memberId, fromStatus(r.status, r.note)])));
       setNotes({ KORMOSUCHI: noteText(s.notes.KORMOSUCHI), PORAMORSHO: noteText(s.notes.PORAMORSHO), SIDDHANTO: noteText(s.notes.SIDDHANTO) });
@@ -154,7 +166,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
     return c;
   }, [edits]);
 
-  const readOnly = !sheet || !!sheet.readOnly;
+  const marking = !!sheet?.programme;
+  const readOnly = !sheet || !marking || !!sheet.readOnly;
   const set = (id: string, patch: Partial<Edit>) =>
     setEdits((all) => {
       const cur = all[id]!;
@@ -171,8 +184,29 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   };
   const confirmLeave = () => !dirty || window.confirm("সংরক্ষণ না করা পরিবর্তন আছে। বাদ দিয়ে এগোবেন?");
 
+  const pickProgramme = (id: string) => {
+    if (id === NEW_PROGRAMME) return setAdding("");
+    if (confirmLeave()) setProgrammeId(id);
+  };
+  const addProgramme = async () => {
+    const name = (adding ?? "").trim();
+    if (!name) return;
+    setAddBusy(true);
+    try {
+      const p = await api<Programme>(`${ledgerApi(ledger)}/programmes`, { body: { name } });
+      await loadProgrammes();
+      toast.success("প্রোগ্রাম যোগ হয়েছে");
+      setAdding(null);
+      if (confirmLeave()) setProgrammeId(p.id);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "প্রোগ্রাম যোগ করা যায়নি");
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
   const save = async () => {
-    if (!sheet || !dirty) return;
+    if (!sheet?.programme || !dirty) return;
     setSaving(true);
     try {
       const r = await api<{ conflicts: unknown[]; created: boolean }>(`${ledgerApi(ledger)}/take`, {
@@ -201,82 +235,81 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   let lastUnit = "";
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{label} উপস্থিতি</h1>
-          <p className="text-sm text-slate-600">মাস, তারিখ ও প্রোগ্রাম বেছে নিয়ে সবার উপস্থিতি দিন, তারপর নিচে সংরক্ষণ করুন।</p>
-        </div>
-        {sheet && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (!confirmLeave()) return;
-              setProgrammeId("");
-              setSheet(null);
-            }}
-          >
-            <RotateCcw className="size-4" /> নতুন উপস্থিতি
-          </Button>
-        )}
+    <div className="space-y-3">
+      <h1 className="sr-only">{LEDGER_TITLE[ledger]} লেজার — উপস্থিতি</h1>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[11rem_11rem_minmax(0,1fr)]" data-testid="take-controls">
+        <label className="sr-only" htmlFor="ta-month">
+          মাস
+        </label>
+        <Select id="ta-month" value={month} onChange={(e) => confirmLeave() && pickMonth(e.target.value)}>
+          {months.map((ym) => (
+            <option key={ym} value={ym}>
+              {BN_MONTHS[Number(ym.slice(5, 7)) - 1]} {toBnDigits(ym.slice(0, 4))}
+            </option>
+          ))}
+        </Select>
+        <label className="sr-only" htmlFor="ta-date">
+          তারিখ
+        </label>
+        <Input id="ta-date" type="date" value={date} min={`${month}-01`} max={lastDay(month)} onChange={(e) => confirmLeave() && setDate(e.target.value)} />
+        <label className="sr-only" htmlFor="ta-programme">
+          প্রোগ্রাম
+        </label>
+        <Select id="ta-programme" className="col-span-2 sm:col-span-1" value={programmeId} onChange={(e) => pickProgramme(e.target.value)}>
+          <option value="">— প্রোগ্রাম নির্বাচন করুন —</option>
+          {options.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+          <option value={NEW_PROGRAMME}>+ নতুন প্রোগ্রাম যোগ করুন</option>
+        </Select>
       </div>
 
-      <Card className="grid gap-3 p-3 sm:grid-cols-3">
-        <Field label="মাস" htmlFor="ta-month">
-          <Select id="ta-month" value={month} onChange={(e) => confirmLeave() && pickMonth(e.target.value)}>
-            {months.map((ym) => (
-              <option key={ym} value={ym}>
-                {BN_MONTHS[Number(ym.slice(5, 7)) - 1]} {toBnDigits(ym.slice(0, 4))}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="তারিখ" htmlFor="ta-date">
+      {adding !== null && (
+        <form
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 p-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void addProgramme();
+          }}
+          data-testid="add-programme"
+        >
+          <label className="sr-only" htmlFor="ta-new-programme">
+            নতুন প্রোগ্রামের নাম
+          </label>
           <Input
-            id="ta-date"
-            type="date"
-            value={date}
-            min={`${month}-01`}
-            max={lastDay(month) < today ? lastDay(month) : today}
-            onChange={(e) => confirmLeave() && setDate(e.target.value)}
+            id="ta-new-programme"
+            autoFocus
+            className="min-w-0 flex-1"
+            maxLength={120}
+            value={adding}
+            placeholder="নতুন প্রোগ্রামের নাম"
+            onChange={(e) => setAdding(e.target.value)}
           />
-        </Field>
-        <Field label="প্রোগ্রাম" htmlFor="ta-programme">
-          <Select id="ta-programme" value={programmeId} onChange={(e) => confirmLeave() && setProgrammeId(e.target.value)}>
-            <option value="">— প্রোগ্রাম নির্বাচন করুন —</option>
-            {options.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </Card>
-
-      {programmes && programmes.length === 0 && (
-        <Alert tone="amber">
-          এখনো কোনো প্রোগ্রাম নেই।{" "}
-          <Link href={`${ledgerPath(ledger)}/programmes`} className="font-medium underline">
-            প্রোগ্রাম তালিকায়
-          </Link>{" "}
-          একবার প্রোগ্রামের নাম যোগ করুন; সেগুলো সব মাসে এখানে পাওয়া যাবে।
-        </Alert>
+          <Button type="submit" size="sm" loading={addBusy} disabled={!adding.trim()}>
+            <Plus className="size-4" /> যোগ করুন
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(null)}>
+            বাতিল
+          </Button>
+        </form>
       )}
 
-      {!programmeId ? (
-        <Card className="flex flex-col items-center gap-2 py-12 text-center text-sm text-slate-500">
-          <ListChecks className="size-8 text-slate-300" />
-          উপরে প্রোগ্রাম নির্বাচন করলে {label}দের তালিকা আসবে।
-        </Card>
-      ) : loading && !sheet ? (
+      {loading && !sheet ? (
         <Spinner />
       ) : sheet ? (
         <>
+          {!marking && (
+            <p className="flex items-center gap-1.5 text-sm text-slate-500" data-testid="pick-hint">
+              <ListChecks className="size-4 shrink-0" /> উপস্থিতি নিতে উপরে প্রোগ্রাম নির্বাচন করুন।
+            </p>
+          )}
           {sheet.sessionId && !sheet.readOnly && (
             <Alert tone="brand">এই প্রোগ্রাম ও তারিখের উপস্থিতি আগেই নেওয়া হয়েছে — এখন সংশোধন করছেন।</Alert>
           )}
           {sheet.readOnly === "LOCKED" && <Alert tone="amber">পুরোনো মাসের উপস্থিতি শুধু দেখা যায়, পরিবর্তন করা যায় না (ইতিহাস লক)।</Alert>}
-          {sheet.readOnly === "FUTURE" && <Alert tone="amber">আগামী তারিখের উপস্থিতি এখনো নেওয়া যায় না।</Alert>}
+          {marking && sheet.readOnly === "FUTURE" && <Alert tone="amber">এই তারিখের উপস্থিতি এখনো নেওয়া যায় না — পরের মাসের শেষ দিন পর্যন্ত আগাম নেওয়া যায়।</Alert>}
 
           {sheet.rows.length === 0 ? (
             <Card className="flex flex-col items-center gap-2 py-12 text-center text-sm text-slate-500">
@@ -285,7 +318,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
             </Card>
           ) : (
             <>
-              {!readOnly && (
+              {marking && !readOnly && (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => markRest("PRESENT")} data-testid="rest-present">
                     <CheckCheck className="size-4" /> বাকি সবাই উপস্থিত
@@ -296,32 +329,34 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                 </div>
               )}
               <Card className={cn("overflow-hidden", loading && "opacity-60")}>
-                <div className="hidden grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-500 md:grid">
+                <div className={cn("hidden grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-500", marking && "md:grid")}>
                   <span>নাম</span>
                   <span>উপস্থিতি</span>
                   <span>লেট</span>
                   <span>মন্তব্য</span>
                 </div>
-                <ul data-testid="take-sheet">
+                <ul data-testid={marking ? "take-sheet" : "roster"}>
                   {sheet.rows.map((r) => {
                     serial++;
                     const e = edits[r.memberId]!;
                     const header = r.unitId !== lastUnit;
                     lastUnit = r.unitId;
                     return (
-                      <li key={r.memberId} data-testid="take-row" data-member={r.memberId}>
+                      <li key={r.memberId} data-testid={marking ? "take-row" : "roster-row"} data-member={r.memberId}>
                         {header && (sheet.units.length > 1 || unitName.get(r.unitId)) && (
                           <div className="border-y border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700" data-testid="take-unit">
                             {unitName.get(r.unitId)}
                           </div>
                         )}
-                        <div className="grid gap-2 border-b border-slate-100 px-3 py-2 md:grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] md:items-center md:gap-3">
+                        <div className={cn("grid gap-2 border-b border-slate-100 px-3 py-2", marking && "md:grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] md:items-center md:gap-3")}>
                           <span className="min-w-0">
                             <span className="mr-1 text-sm text-slate-400">{toBnDigits(serial)}.</span>
                             <span className="font-medium text-slate-900" data-testid="take-name">
                               {r.name}
                             </span>
                           </span>
+                          {marking && (
+                          <>
                           <span className="flex gap-1.5" role="radiogroup" aria-label={`${r.name}: উপস্থিতি`}>
                             {MARKS.map((m) => (
                               <button
@@ -359,6 +394,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                             aria-label={`${r.name}: মন্তব্য`}
                             data-testid="mark-note"
                           />
+                          </>
+                          )}
                         </div>
                       </li>
                     );
@@ -366,6 +403,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                 </ul>
               </Card>
 
+              {marking && (
+              <>
               <div data-testid="take-notes">
                 <Card className="space-y-3 p-3">
                   <div>
@@ -402,6 +441,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                   </Button>
                 </div>
               </div>
+              </>
+              )}
             </>
           )}
         </>

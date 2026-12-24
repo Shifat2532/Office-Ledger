@@ -179,27 +179,25 @@ describe("transfers keep effective-dated assignment history", () => {
   });
 });
 
-describe("history protection: past months never change", () => {
-  it("blocks back-dated transfers that would alter a past month's session", async () => {
+describe("history: earlier months are open, recorded attendance is protected", () => {
+  it("allows back-dated transfers across a past session where the person has no attendance", async () => {
     const { ctx, units, accountId } = await setup();
     const m = await add(ctx, units.w1, "পুরনো সাথী");
     await insertSession(accountId, units.root, addDaysISO(LAST_MONTH, 4)); // covers whole tree
-    const e = await err(transferMember(ctx, m.id, { orgUnitId: units.w3, effectiveDate: LAST_MONTH }));
-    expect(e.code).toBe("CONFLICT");
-    expect((e.details as { reason: string }).reason).toBe("PAST_MONTH_LOCKED");
-    // From the current month it is fine
-    await transferMember(ctx, m.id, { orgUnitId: units.w3, effectiveDate: THIS_MONTH });
+    const moved = await transferMember(ctx, m.id, { orgUnitId: units.w3, effectiveDate: LAST_MONTH });
+    expect(moved.unitId).toBe(units.w3);
+    expect(await db.auditLog.count({ where: { accountId, action: { contains: "transfer" } } })).toBeGreaterThan(0);
   });
 
-  it("blocks back-dated new members, deactivations and joining-date changes into past sessions", async () => {
+  it("allows back-dated new members, deactivations and joining-date changes into earlier months", async () => {
     const { ctx, units, accountId } = await setup();
     const m = await add(ctx, units.w1, "সদস্য");
     await insertSession(accountId, units.north, addDaysISO(LAST_MONTH, 9));
-    expect((await err(add(ctx, units.w2, "নতুন", { joiningDate: LAST_MONTH }))).code).toBe("CONFLICT");
-    expect((await err(deactivateMember(ctx, m.id, { effectiveDate: addDaysISO(LAST_MONTH, 1) }))).code).toBe("CONFLICT");
-    expect((await err(updateMember(ctx, m.id, { name: "সদস্য", joiningDate: addDaysISO(LAST_MONTH, 15) }))).code).toBe("CONFLICT");
-    // a session in another subtree does not block
-    await add(ctx, units.w3, "দক্ষিণে নতুন", { joiningDate: LAST_MONTH });
+    const n = await add(ctx, units.w2, "নতুন", { joiningDate: LAST_MONTH });
+    expect(n.joiningDate).toBe(LAST_MONTH);
+    await updateMember(ctx, m.id, { name: "সদস্য", joiningDate: addDaysISO(LAST_MONTH, 15) });
+    const d = await deactivateMember(ctx, m.id, { effectiveDate: addDaysISO(LAST_MONTH, 20) });
+    expect(d.status).toBe("INACTIVE");
   });
 
   it("never lets a change contradict recorded attendance (even this month)", async () => {

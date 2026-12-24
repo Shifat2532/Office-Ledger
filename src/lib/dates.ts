@@ -31,6 +31,12 @@ export function todayISO(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/** Last day of the month after the one containing `iso` (e.g. 2026-12-24 → 2027-01-31). */
+export function endOfNextMonthISO(iso: string): string {
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  return toISODate(new Date(Date.UTC(y, m + 1, 0)));
+}
+
 /** First day of the month containing `iso`. */
 export function monthStartISO(iso: string): string {
   return `${iso.slice(0, 7)}-01`;

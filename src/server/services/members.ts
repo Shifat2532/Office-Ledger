@@ -770,7 +770,7 @@ export async function reactivateMember(ctx: LedgerCtx, memberId: string, input: 
   });
 }
 
-const LEDGER_RANK: Record<LedgerType, number> = { KORMI: 1, SATHI: 2, SODOSSO: 3 };
+const LEDGER_RANK: Partial<Record<LedgerType, number>> = { KORMI: 1, SATHI: 2, SODOSSO: 3 };
 
 /**
  * Moves a person to another ledger (promotion when upward). The old membership is
@@ -785,6 +785,9 @@ export async function changeLedger(ctx: LedgerCtx, memberId: string, input: unkn
     const tree = await loadUnitTree(tx, ctx);
     const m = await getMemberInScope(tx, ctx, tree, memberId, true);
     if (m.ledgerType === toLedger) throw new AppError("VALIDATION", "একই স্তরে পরিবর্তন করা যায় না");
+    if (!LEDGER_RANK[m.ledgerType] || !LEDGER_RANK[toLedger]) {
+      throw new AppError("VALIDATION", "শুধু কর্মী, সাথী ও সদস্য লেজারের মধ্যে স্তর পরিবর্তন করা যায়");
+    }
     const targetUnit = orgUnitId ?? m.assignments[0]!.orgUnitId;
     requireActiveUnit(tree, targetUnit, toLedger);
     await closeMembership(tx, ctx, m, effectiveDate, "PROMOTED", reason);
@@ -800,7 +803,7 @@ export async function changeLedger(ctx: LedgerCtx, memberId: string, input: unkn
         assignments: { create: { orgUnitId: targetUnit, effectiveFrom: toDate(effectiveDate) } },
       },
     });
-    await audit(tx, ctx, LEDGER_RANK[toLedger] > LEDGER_RANK[m.ledgerType] ? "member.promote" : "member.change_ledger", "member", next.id, {
+    await audit(tx, ctx, LEDGER_RANK[toLedger]! > LEDGER_RANK[m.ledgerType]! ? "member.promote" : "member.change_ledger", "member", next.id, {
       before: { memberId: m.id, ledger: m.ledgerType },
       after: { memberId: next.id, ledger: toLedger, effectiveDate, unitId: targetUnit, reason },
     });

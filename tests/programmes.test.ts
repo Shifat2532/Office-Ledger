@@ -144,23 +144,20 @@ describe("programme sessions", () => {
     expect(list.sessions.find((s) => s.orgUnitId === u.north)!.unitPath).toBe("উত্তর থানা");
   });
 
-  it("history lock: past-month sessions cannot be created, moved, edited or deleted", async () => {
+  it("no month is locked: earlier-month sessions can be created, moved, edited and deleted", async () => {
     const { ctx, accountId, rootUnitId } = await setup();
     const p = await createProgramme(ctx, "SATHI", { name: "সাথী বৈঠক" });
-    const e = await err(createSession(ctx, "SATHI", { programmeId: p.id, heldOn: addDaysISO(LAST_MONTH, 3) }));
-    expect((e.details as { reason: string }).reason).toBe("PAST_MONTH_LOCKED");
-    const past = await insertPastSession(accountId, p.id, rootUnitId, addDaysISO(LAST_MONTH, 3));
+    const created = await createSession(ctx, "SATHI", { programmeId: p.id, heldOn: addDaysISO(LAST_MONTH, 3) });
+    const past = await insertPastSession(accountId, p.id, rootUnitId, addDaysISO(LAST_MONTH, 4));
     const lst = await listSessions(ctx, "SATHI", { year: LY, month: LM });
-    expect(lst.locked).toBe(true);
-    expect(lst.sessions[0]).toMatchObject({ id: past.id, locked: true, canManage: false, canDelete: false });
-    expect((await err(updateSession(ctx, past.id, { title: "x" }))).code).toBe("CONFLICT");
-    expect((await err(updateSession(ctx, past.id, { heldOn: TODAY }))).code).toBe("CONFLICT");
-    expect((await err(deleteSession(ctx, past.id))).code).toBe("CONFLICT");
-    const cur = await createSession(ctx, "SATHI", { programmeId: p.id, heldOn: TODAY });
-    expect((await err(updateSession(ctx, cur.id, { heldOn: addDaysISO(LAST_MONTH, 5) }))).code).toBe("CONFLICT");
-    expect(isLockedDate(addDaysISO(THIS_MONTH, -1))).toBe(true);
-    expect(isLockedDate(THIS_MONTH)).toBe(false);
-    expect(lockBoundary()).toBe(THIS_MONTH);
+    expect(lst.locked).toBe(false);
+    expect(lst.sessions.find((x) => x.id === past.id)).toMatchObject({ locked: false, canManage: true });
+    expect((await updateSession(ctx, past.id, { title: "x" })).title).toBe("x");
+    expect((await updateSession(ctx, created.id, { heldOn: addDaysISO(LAST_MONTH, 5) })).heldOn).toBe(addDaysISO(LAST_MONTH, 5));
+    await deleteSession(ctx, past.id);
+    expect(isLockedDate(addDaysISO(THIS_MONTH, -1))).toBe(false);
+    expect(isLockedDate("2001-01-01")).toBe(false);
+    expect(lockBoundary()).toBe("2000-01-01");
   });
 
   it("protects sessions that have attendance; allows title edits and deleting empty sessions", async () => {
@@ -303,10 +300,6 @@ describe("historical correction architecture (dormant)", () => {
     // expired
     await db.historyCorrection.update({ where: { id: c.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
     expect((await err(authorizeHistoricalChange(db, permitted, { ...range, correctionId: c.id }))).code).toBe("CONFLICT");
-    // and no public service accepts a correction id today: session create still refuses past dates
-    const p = await createProgramme({ ...a.ctx, permissions: [HISTORY_CORRECTION] }, "SATHI", { name: "বৈঠক" });
-    expect(
-      (await err(createSession({ ...a.ctx, permissions: [HISTORY_CORRECTION] }, "SATHI", { programmeId: p.id, heldOn: addDaysISO(LAST_MONTH, 2), correctionId: c.id } as never))).code,
-    ).toBe("CONFLICT");
+    // The workflow is dormant: since no month is locked any more, services never reach it.
   });
 });

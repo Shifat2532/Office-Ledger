@@ -6,10 +6,10 @@ import { audit } from "../audit";
 import { parse } from "../validate";
 import { assertLedgerAllowed, type LedgerCtx } from "./scope";
 import { loadUnitTree } from "./unit-tree";
-import { isLockedDate } from "./history-policy";
+import { isLockedDate, isTooFarAhead } from "./history-policy";
 import { getProgrammeFor } from "./programmes";
 import { applyChanges, byManualOrder, getSheet, loadMemberships, parseChanges, unitOn, unitsDTO, type SheetRow } from "./attendance";
-import { isValidISODate, toDate, todayISO } from "@/lib/dates";
+import { isValidISODate, toDate } from "@/lib/dates";
 
 /*
  * The "উপস্থিতি নিন" page: pick a programme and a date, mark everyone, save.
@@ -19,15 +19,16 @@ import { isValidISODate, toDate, todayISO } from "@/lib/dates";
  */
 
 const pickSchema = z.object({
-  programmeId: z.string().uuid("প্রোগ্রাম নির্বাচন করুন"),
+  programmeId: z.string().uuid("প্রোগ্রাম নির্বাচন করুন").optional(),
   date: z.string().refine(isValidISODate, "সঠিক তারিখ দিন"),
 });
 
 export type TakeSheet = {
   sessionId: string | null;
-  programme: { id: string; name: string };
+  /** null: no programme picked yet — the list of people only, nothing can be marked. */
+  programme: { id: string; name: string } | null;
   date: string;
-  /** Why the sheet cannot be changed: a past (locked) month or a future date. */
+  /** Why the sheet cannot be changed: a locked date (none at present) or a date beyond the end of next month. */
   readOnly: "LOCKED" | "FUTURE" | null;
   units: ReturnType<typeof unitsDTO>;
   rows: SheetRow[];
@@ -82,7 +83,7 @@ async function saveSessionNotes(tx: Prisma.TransactionClient, ctx: LedgerCtx, se
 
 function readOnlyReason(date: string): TakeSheet["readOnly"] {
   if (isLockedDate(date)) return "LOCKED";
-  if (date > todayISO()) return "FUTURE";
+  if (isTooFarAhead(date)) return "FUTURE";
   return null;
 }
 
@@ -97,10 +98,10 @@ async function findSession(ctx: LedgerCtx, programmeId: string, date: string) {
 export async function getTakeSheet(ctx: LedgerCtx, ledger: LedgerType, query: unknown): Promise<TakeSheet> {
   assertLedgerAllowed(ctx, ledger);
   const { programmeId, date } = parse(pickSchema, query);
-  const { p } = await getProgrammeFor(db, ctx, programmeId, "use");
-  if (p.ledgerType !== ledger) throw new AppError("NOT_FOUND", "প্রোগ্রাম পাওয়া যায়নি");
-  const existing = await findSession(ctx, p.id, date);
-  if (existing) {
+  const p = programmeId ? (await getProgrammeFor(db, ctx, programmeId, "use")).p : null;
+  if (p && p.ledgerType !== ledger) throw new AppError("NOT_FOUND", "প্রোগ্রাম পাওয়া যায়নি");
+  const existing = p ? await findSession(ctx, p.id, date) : null;
+  if (p && existing) {
     const sheet = await getSheet(ctx, existing.id);
     return { sessionId: existing.id, programme: { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: sheet.units, rows: sheet.rows, notes: await loadSessionNotes(existing.id) };
   }
@@ -115,7 +116,7 @@ export async function getTakeSheet(ctx: LedgerCtx, ledger: LedgerType, query: un
     if (unitId) rows.push({ memberId: m.id, code: m.code, name: m.name, unitId, status: null, note: null, version: null });
   }
   rows.sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(byId.get(a.memberId)!, byId.get(b.memberId)!));
-  return { sessionId: null, programme: { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: unitsDTO(tree), rows, notes: emptyNotes() };
+  return { sessionId: null, programme: p && { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: unitsDTO(tree), rows, notes: emptyNotes() };
 }
 
 const takeSchema = z.object({
@@ -128,7 +129,7 @@ const takeSchema = z.object({
 /**
  * Saves the marks of one programme on one date. Creates the session on first save
  * (inside the same transaction, so a failed save leaves nothing behind). The usual
- * rules apply: no future dates, locked past months are read-only, concurrent edits
+ * rules apply: up to the end of next month, every earlier month is open, concurrent edits
  * of the same person are reported as conflicts instead of being overwritten.
  */
 export async function takeAttendance(ctx: LedgerCtx, ledger: LedgerType, input: unknown) {
@@ -139,7 +140,7 @@ export async function takeAttendance(ctx: LedgerCtx, ledger: LedgerType, input: 
   // A save may change only the কর্মসূচি / পরামর্শ / সিদ্ধান্ত; then no marks are needed.
   const onlyNotes = hasNotes && (rawChanges === undefined || (Array.isArray(rawChanges) && rawChanges.length === 0));
   const changes = onlyNotes ? [] : parseChanges({ changes: rawChanges });
-  if (heldOn > todayISO()) throw new AppError("CONFLICT", "আগামী তারিখের উপস্থিতি এখনো নেওয়া যায় না");
+  if (isTooFarAhead(heldOn)) throw new AppError("CONFLICT", "এই তারিখের উপস্থিতি এখনো নেওয়া যায় না — পরের মাসের শেষ দিন পর্যন্ত আগাম নেওয়া যায়");
   if (isLockedDate(heldOn)) throw new AppError("FORBIDDEN", "পুরোনো মাসের উপস্থিতি পরিবর্তন করা যায় না (ইতিহাস লক)");
   const run = () =>
     db.$transaction(

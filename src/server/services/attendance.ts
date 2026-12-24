@@ -6,8 +6,8 @@ import { audit } from "../audit";
 import { parse } from "../validate";
 import { assertLedgerAllowed, type LedgerCtx } from "./scope";
 import { loadUnitTree, type UnitTree } from "./unit-tree";
-import { authorizeHistoricalChange, isLockedDate } from "./history-policy";
-import { toDate, toISODate, todayISO } from "@/lib/dates";
+import { authorizeHistoricalChange, isLockedDate, isTooFarAhead } from "./history-policy";
+import { toDate, toISODate } from "@/lib/dates";
 
 /*
  * Attendance model
@@ -127,7 +127,7 @@ async function getSessionScope(tx: Tx, ctx: LedgerCtx, sessionId: string): Promi
 
 function readOnlyReason(heldOn: string): "LOCKED" | "FUTURE" | null {
   if (isLockedDate(heldOn)) return "LOCKED";
-  if (heldOn > todayISO()) return "FUTURE";
+  if (isTooFarAhead(heldOn)) return "FUTURE";
   return null;
 }
 
@@ -227,7 +227,7 @@ export async function applyChanges(tx: Tx, ctx: LedgerCtx, sessionId: string, ch
     {
       const { s, allowed } = await getSessionScope(tx, ctx, sessionId);
       const heldOn = toISODate(s.heldOn);
-      if (heldOn > todayISO()) throw new AppError("CONFLICT", "আগামী তারিখের সেশনে এখনো উপস্থিতি নেওয়া যায় না");
+      if (isTooFarAhead(heldOn)) throw new AppError("CONFLICT", "এই তারিখের উপস্থিতি এখনো নেওয়া যায় না — পরের মাসের শেষ দিন পর্যন্ত আগাম নেওয়া যায়");
       if (isLockedDate(heldOn)) {
         await authorizeHistoricalChange(tx, { accountId: ctx.accountId, userId: ctx.userId, permissions: ctx.permissions }, {
           ledgerType: s.ledgerType,

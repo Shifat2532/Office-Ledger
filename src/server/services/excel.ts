@@ -10,7 +10,7 @@ import { findDuplicates, insertMembers, listAllMembers, transferOne, type CleanC
 import { personFields } from "@/lib/member-validation";
 import { bnToEnDigits, normalizeMobile, normalizeName } from "@/lib/normalize";
 import { isValidISODate, toDate, toISODate, todayISO } from "@/lib/dates";
-import { LEDGER_LABEL } from "@/lib/org-levels";
+import { LEDGER_LABEL, LEDGER_TITLE } from "@/lib/org-levels";
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ function addInstructions(wb: ExcelJS.Workbook, ledger: LedgerType) {
   const ws = wb.addWorksheet("নির্দেশনা");
   ws.getColumn(1).width = 110;
   const lines = [
-    `${LEDGER_LABEL[ledger]} লেজার — Excel Import নির্দেশনা`,
+    `${LEDGER_TITLE[ledger]} লেজার — Excel Import নির্দেশনা`,
     "",
     `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের তথ্য দিন। * চিহ্নিত ঘর আবশ্যক।`,
     "২. নতুন জনশক্তির জন্য 'আইডি' ঘর খালি রাখুন। সংশোধনের জন্য Export করা ফাইলের আইডি অপরিবর্তিত রাখুন।",

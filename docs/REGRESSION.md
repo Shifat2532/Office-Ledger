@@ -339,3 +339,29 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
 | `e2e/print.e2e.cjs` | ✅ 30. The browser-made PDF is A4 portrait. 70 rows now fit on 2 pages, which still checks the header repeating on page 2 |
 | `e2e/foundation.e2e.cjs` | ✅ 32 (3 runs). The test now waits for the unit list to reload after the toast; that race was in the test, not in the app |
 | Full regression | ✅ lint and `tsc` clean. Vitest 173 + 6 skipped, and 179/179 as `ledger_app`. E2E: foundation 32, ledger 30, programmes 22, attendance 28, reports 33, print 30, order 24, responsive 105/105 (no warnings), security 26, take 35. No database change; the schema fingerprint stays `fa457ec4…` |
+
+## Date rule, two new ledgers, cleaner dashboard, compact ledger page
+
+- **Date rule (changed at the owner's request):** every earlier month is open, with no history lock.
+  - Attendance, notes, sessions and back-dated joining / transfer / removal dates are all allowed there.
+  - Attendance can be taken ahead up to the last day of next month; later dates are refused.
+  - Still enforced: a workforce change can never contradict attendance that is already recorded (`ATTENDANCE_CONFLICT`). `attendance_events` stays append-only, and every change is audit-logged.
+  - In reports, a session taken ahead counts with its marks.
+- **New ledgers:** সেক্রেটারিয়েট and দায়িত্বশীল বৈঠক, listed before সদস্য, সাথী, কর্মী.
+  - Each has its own units, list, programmes, attendance and reports.
+  - Promotion / ledger change stays between কর্মী, সাথী and সদস্য only.
+  - Migration `20261224090000_more_ledgers` only adds two `LedgerType` enum values; no row, constraint or trigger changes. The schema fingerprint moves from `fa457ec4…` to `128bb583…`.
+- **Dashboard:** shows only মোট জনশক্তি (সদস্য + সাথী + কর্মী), a count for each ledger, and one button per ledger.
+  - Units, this month's attendance, recent activity and quick actions are removed.
+- **Ledger page:** the month, date and programme controls sit in one compact row.
+  - Opening a ledger shows the list of people only, with no attendance controls.
+  - Picking a programme shows the marks, notes and save button.
+  - The programme dropdown has "+ নতুন প্রোগ্রাম যোগ করুন": an inline name box that adds the programme and selects it.
+
+| Check | Result |
+|---|---|
+| Vitest | ✅ 171 + 6 skipped, and 177/177 as `ledger_app`. The old lock tests now check the new rule: earlier months open, back-dated changes allowed, the limit at the end of next month, recorded attendance still protected. The dashboard test now checks the totals (3 tests → 1) |
+| `e2e/take.e2e.cjs` | ✅ 42. New: list-only opening, a compact header (the list starts at 161 px), the previous month open, attendance taken for next month, two months ahead refused (409), adding a programme from the dropdown |
+| `e2e/foundation.e2e.cjs` | ✅ 34. New: five ledgers in order, total workforce, a count per ledger, ledger buttons, and nothing else on the dashboard |
+| Neon SQL rehearsal | ✅ on a separate cluster at the render-test2 state (fingerprint `fa457ec4…`, with e2e data loaded). A wrong fingerprint rolls everything back. The real run makes the fingerprint equal to a fresh install (`128bb583…`) with data unchanged. A second run stops. `prisma migrate status` is up to date, and `ledger_app` can use the new values |
+| Full regression | ✅ lint and `tsc` clean. E2E: foundation 34, ledger 30, programmes 22, attendance 28, reports 33, print 30, order 24, responsive 105/105 (no warnings), security 26, take 42. No page errors |

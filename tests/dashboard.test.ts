@@ -1,74 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { getDashboard } from "@/server/services/dashboard";
-import { getMonthly, saveAttendance } from "@/server/services/attendance";
-import { createProgramme } from "@/server/services/programmes";
-import { createSession } from "@/server/services/sessions";
-import { createMember } from "@/server/services/members";
+import { createMember, deactivateMember } from "@/server/services/members";
 import type { LedgerCtx } from "@/server/services/scope";
 import { addDaysISO, monthStartISO, todayISO } from "@/lib/dates";
-import { insertAttendance, insertSession, makeAccount, unitByName } from "./helpers";
+import { makeAccount, unitByName } from "./helpers";
 
 const TODAY = todayISO();
-const THIS_MONTH = monthStartISO(TODAY);
-const LAST_MONTH = monthStartISO(addDaysISO(THIS_MONTH, -1));
-const OLD = monthStartISO(addDaysISO(LAST_MONTH, -1));
-const Y = Number(TODAY.slice(0, 4));
-const M = Number(TODAY.slice(5, 7));
+const OLD = monthStartISO(addDaysISO(monthStartISO(TODAY), -40));
 
-async function setup() {
-  const a = await makeAccount();
-  const north = (await unitByName(a.accountId, "উত্তর থানা")).id;
-  const south = (await unitByName(a.accountId, "দক্ষিণ থানা")).id;
-  const w1 = (await unitByName(a.accountId, "ওয়ার্ড ১")).id;
-  const w3 = (await unitByName(a.accountId, "ওয়ার্ড ৩")).id;
-  const add = (name: string, unit: string) => createMember(a.ctx, "SATHI", { orgUnitId: unit, name, joiningDate: OLD });
-  const m = { root: await add("শাখার সাথী", a.rootUnitId), n1: await add("উত্তর ১", w1), n2: await add("উত্তর ২", w1), s1: await add("দক্ষিণ ১", w3) };
-  const prog = await createProgramme(a.ctx, "SATHI", { name: "সাথী বৈঠক" });
-  const session = await createSession(a.ctx, "SATHI", { programmeId: prog.id, heldOn: TODAY });
-  await saveAttendance(a.ctx, session.id, {
-    changes: [
-      { memberId: m.root.id, status: "PRESENT", expectedVersion: null },
-      { memberId: m.n1.id, status: "LATE", expectedVersion: null },
-      { memberId: m.n2.id, status: "LEAVE", expectedVersion: null },
-      { memberId: m.s1.id, status: "ABSENT", expectedVersion: null },
-    ],
-  });
-  // A session last month must not count towards this month.
-  const old = await insertSession(a.accountId, a.rootUnitId, LAST_MONTH);
-  await insertAttendance(old.id, m.n1.id, w1, "PRESENT");
-  // Dashboard context = the scoped ledger context plus the session's role.
-  const dash = (c: LedgerCtx) => getDashboard({ ...c, role: "ACCOUNT_OWNER" as const });
-  return { ...a, north, south, m, dash };
-}
+describe("dashboard: total workforce and each ledger's count", () => {
+  it("মোট জনশক্তি = সদস্য + সাথী + কর্মী; সেক্রেটারিয়েট / দায়িত্বশীল listed separately; only active people in scope", async () => {
+    const a = await makeAccount();
+    const w1 = (await unitByName(a.accountId, "ওয়ার্ড ১")).id;
+    const w3 = (await unitByName(a.accountId, "ওয়ার্ড ৩")).id;
+    const north = (await unitByName(a.accountId, "উত্তর থানা")).id;
+    const add = (ledger: "SECRETARIAT" | "DAYITTOSHIL" | "SODOSSO" | "SATHI" | "KORMI", name: string, unit = w1) =>
+      createMember(a.ctx, ledger, { orgUnitId: unit, name, joiningDate: OLD });
+    await add("SODOSSO", "সদস্য ১");
+    await add("SATHI", "সাথী ১");
+    await add("SATHI", "সাথী ২", w3);
+    await add("KORMI", "কর্মী ১");
+    const gone = await add("KORMI", "কর্মী ২");
+    await deactivateMember(a.ctx, gone.id, { effectiveDate: TODAY });
+    await add("SECRETARIAT", "সেক্রেটারি ১");
+    await add("DAYITTOSHIL", "দায়িত্বশীল ১");
+    await add("DAYITTOSHIL", "দায়িত্বশীল ২");
 
-describe("dashboard: current-month attendance summary", () => {
-  it("counts this month only, with লেট inside উপস্থিত and shown separately; matches the monthly report", async () => {
-    const { ctx, dash } = await setup();
-    const d = await dash(ctx);
-    expect(d.attendance.SATHI).toEqual({ sessions: 1, present: 2, late: 1, leave: 1, absent: 1 });
-    expect(d.attendance.KORMI).toEqual({ sessions: 0, present: 0, late: 0, leave: 0, absent: 0 });
-    const report = (await getMonthly(ctx, "SATHI", { year: Y, month: M })).summary;
-    expect({ present: d.attendance.SATHI!.present, late: d.attendance.SATHI!.late, leave: d.attendance.SATHI!.leave, absent: d.attendance.SATHI!.absent }).toEqual({
-      present: report.present,
-      late: report.late,
-      leave: report.leave,
-      absent: report.absent,
-    });
-  });
+    const d = await getDashboard(a.ctx);
+    expect(d.ledgers).toEqual(["SECRETARIAT", "DAYITTOSHIL", "SODOSSO", "SATHI", "KORMI"]);
+    expect(d.workforce).toEqual({ SECRETARIAT: 1, DAYITTOSHIL: 2, SODOSSO: 1, SATHI: 2, KORMI: 1 });
+    expect(d.total).toBe(4);
 
-  it("a thana admin sees the শাখা session but counts only people in its own subtree", async () => {
-    const { ctx, north, south, dash } = await setup();
-    const n: LedgerCtx = { ...ctx, scopeOrgUnitId: north, scopeLevel: "THANA" };
-    const s: LedgerCtx = { ...ctx, scopeOrgUnitId: south, scopeLevel: "THANA" };
-    expect((await dash(n)).attendance.SATHI).toEqual({ sessions: 1, present: 1, late: 1, leave: 1, absent: 0 });
-    expect((await dash(s)).attendance.SATHI).toEqual({ sessions: 1, present: 0, late: 0, leave: 0, absent: 1 });
-  });
-
-  it("other accounts see nothing; ওয়ার্ড accounts only get the কর্মী ledger", async () => {
-    const { dash } = await setup();
-    const b = await makeAccount({ username: "other" });
-    expect((await dash(b.ctx)).attendance.SATHI).toEqual({ sessions: 0, present: 0, late: 0, leave: 0, absent: 0 });
-    const w = await makeAccount({ username: "wardacc", level: "WARD", rootName: "একক ওয়ার্ড", children: [] });
-    expect(Object.keys((await dash(w.ctx)).attendance)).toEqual(["KORMI"]);
+    const thana: LedgerCtx = { ...a.ctx, scopeOrgUnitId: north, scopeLevel: "THANA" };
+    const t = await getDashboard(thana);
+    expect(t.workforce.SATHI).toBe(1); // ওয়ার্ড ৩ is in the other থানা
+    expect(t.total).toBe(3);
   });
 });
