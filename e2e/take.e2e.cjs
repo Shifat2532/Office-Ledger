@@ -109,8 +109,13 @@ const [Y, M] = today.split('-').map(Number);
 
   // ---- correction: one change only
   await row(4).locator('[data-testid=mark-LEAVE]').click();
-  await p.click('[data-testid=take-save]');
-  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');
+  await p.waitForFunction(() => !document.querySelector('[data-testid=take-save]')?.disabled);
+  // The toast from the previous save may still be on screen: wait for this save's own response.
+  const [saved] = await Promise.all([
+    p.waitForResponse((r) => r.url().includes('/api/ledgers/sathi/take') && r.request().method() !== 'GET'),
+    p.click('[data-testid=take-save]'),
+  ]);
+  assert(saved.ok(), `correction saved (${saved.status()})`);
   const rep = await (await p.request.get(base + `/api/ledgers/sathi/reports/monthly?year=${Y}&month=${M}`)).json();
   assert(rep.summary.present === 2 && rep.summary.late === 1 && rep.summary.leave === 2 && rep.summary.absent === 1, `report counts (P ${rep.summary.present}, লেট ${rep.summary.late}, ছুটি ${rep.summary.leave}, অ ${rep.summary.absent})`);
 
@@ -118,7 +123,7 @@ const [Y, M] = today.split('-').map(Number);
   await p.click('[data-testid=ledger-menu]');
   const menu = p.locator('nav[aria-label="সাথী লেজার মেনু"]');
   const items = await menu.locator('a').allTextContents();
-  assert(['উপস্থিতি নিন', 'আগের উপস্থিতি', 'প্রোগ্রাম তালিকা', 'মাসিক রিপোর্ট'].every((t) => items.some((x) => x.includes(t))), `⋮ menu items (${items.join(' | ')})`);
+  assert(['উপস্থিতি নিন', 'আগের উপস্থিতি', 'প্রোগ্রাম তালিকা', 'রিপোর্ট'].every((t) => items.some((x) => x.includes(t))), `⋮ menu items (${items.join(' | ')})`);
   await Promise.all([p.waitForURL('**/sessions**'), menu.locator('a', { hasText: 'আগের উপস্থিতি' }).click()]);
   await p.waitForSelector('[data-testid=open-session]');
   await p.click('[data-testid=open-session]');
@@ -128,7 +133,7 @@ const [Y, M] = today.split('-').map(Number);
 
   // ---- comments in the monthly report
   await p.click('[data-testid=ledger-menu]');
-  await Promise.all([p.waitForURL('**/monthly**'), p.locator('nav[aria-label="সাথী লেজার মেনু"] a', { hasText: 'মাসিক রিপোর্ট' }).click()]);
+  await Promise.all([p.waitForURL('**/report**'), p.locator('nav[aria-label="সাথী লেজার মেনু"] a', { hasText: 'রিপোর্ট' }).click()]);
   await p.waitForSelector('[data-testid=row-comment]');
   const cm = await p.locator('[data-testid=row-comment]').allTextContents();
   assert(cm.some((t) => t.includes('১০ মিনিট দেরি')) && cm.some((t) => t.includes('অসুস্থ')), 'monthly report shows the মন্তব্য column');
@@ -193,6 +198,14 @@ const [Y, M] = today.split('-').map(Number);
   assert(sw <= 390, `no horizontal scroll at 390 px (${sw})`);
   const bh = (await ph.locator('[data-testid=mark-PRESENT]').first().boundingBox()).height;
   assert(bh >= 40, `buttons are finger-sized (${Math.round(bh)} px)`);
+  // Compact rows on a phone: name + লেট + মন্তব্য icon on one line, the three buttons below;
+  // the মন্তব্য box opens only when asked for.
+  const rh = (await ph.locator('[data-testid=take-row]').nth(4).boundingBox()).height; // a row without a মন্তব্য
+  assert(rh <= 95, `phone row is compact (${Math.round(rh)} px, about ${Math.floor(700 / rh)} people per screen)`);
+  const note = ph.locator('[data-testid=take-row]').nth(3).locator('[data-testid=mark-note]');
+  assert(!(await note.isVisible()), 'মন্তব্য box hidden until asked for on a phone');
+  await ph.locator('[data-testid=take-row]').nth(3).locator('[data-testid=note-toggle]').tap();
+  assert(await note.isVisible(), 'মন্তব্য icon opens the box');
   await ph.locator('[data-testid=mark-ABSENT]').nth(3).tap();
   const save = await ph.locator('[data-testid=take-save]').boundingBox();
   assert(save && save.y + save.height <= 844 + 1, 'save button visible on a phone');

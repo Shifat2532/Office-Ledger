@@ -93,7 +93,7 @@ export function SessionsView({ ledger }: { ledger: LedgerKey }) {
         </div>
         <div className="flex gap-2">
         <Link
-          href={`${ledgerPath(ledger)}/monthly?year=${year}&month=${month}${programmeId ? `&programme=${programmeId}` : ""}`}
+          href={`${ledgerPath(ledger)}/report?months=${year}-${String(month).padStart(2, "0")}${programmeId ? `&programme=${programmeId}` : ""}`}
           className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           মাসিক ভিউ

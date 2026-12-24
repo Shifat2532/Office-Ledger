@@ -126,7 +126,7 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h2 className="font-semibold">১. Template ডাউনলোড করুন</h2>
-              <p className="text-sm text-slate-600">Template-এ আপনার সব ইউনিটের তালিকা ও ড্রপডাউন থাকবে। বিদ্যমান তথ্য সংশোধন করতে তালিকা থেকে Export করা ফাইল ব্যবহার করুন।</p>
+              <p className="text-sm text-slate-600">Template-এ তিনটি ঘর: নাম, ইউনিট ও যোগদানের তারিখ। ইউনিটের ড্রপডাউন থাকবে। Import শুধু নতুন জনশক্তি যোগ করে; কারও তথ্য বদলাতে তালিকা থেকে তাঁর পাতা খুলুন।</p>
               <div className="flex flex-wrap gap-2">
                 <a href={`${ledgerApi(ledger)}/template`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
                   <Download className="size-4" /> Template
@@ -207,7 +207,7 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
                   <tr>
                     <th className="px-3 py-2">সারি</th>
                     <th className="px-3 py-2">অবস্থা</th>
-                    <th className="px-3 py-2">নাম / আইডি</th>
+                    <th className="px-3 py-2">নাম</th>
                     <th className="px-3 py-2">ইউনিট</th>
                     <th className="min-w-[18rem] px-3 py-2">বিস্তারিত</th>
                   </tr>
@@ -221,7 +221,6 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
                       </td>
                       <td className="px-3 py-2">
                         <div className="font-medium">{r.values.name || "—"}</div>
-                        {r.values.code && <div className="text-xs text-slate-500">{r.values.code}</div>}
                       </td>
                       <td className="px-3 py-2 text-slate-700">{r.values.unit || "—"}</td>
                       <td className="px-3 py-2">
@@ -270,7 +269,7 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
                         )}
                         {r.status === "OK" && r.kind === "NEW" && (
                           <span className="text-xs text-slate-500">
-                            {[r.values.mobile, r.values.department, r.values.series, r.values.joiningDate].filter(Boolean).join(" · ")}
+                            {r.values.joiningDate}
                           </span>
                         )}
                         {r.kind === "UNCHANGED" && <span className="text-xs text-slate-400">কোনো পরিবর্তন নেই</span>}

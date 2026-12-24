@@ -173,7 +173,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
       <Card className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative sm:col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" placeholder="নাম, আইডি বা মোবাইল খুঁজুন" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="খুঁজুন" />
+          <Input className="pl-9" placeholder="নাম বা মোবাইল খুঁজুন" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="খুঁজুন" />
         </div>
         <Select aria-label="সাংগঠনিক স্তর" value={f.level} onChange={(e) => setParams({ level: e.target.value || null, unitId: null, direct: null })}>
           <option value="">সকল {label}</option>
@@ -206,7 +206,6 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
           <Select aria-label="সাজানো" value={f.sort} onChange={(e) => setParams({ sort: e.target.value === "unit" ? null : e.target.value })}>
             <option value="unit">নির্ধারিত ক্রম</option>
             <option value="name">নাম অনুযায়ী</option>
-            <option value="code">আইডি অনুযায়ী</option>
             <option value="joiningDate">যোগদান অনুযায়ী</option>
           </Select>
         </div>
@@ -272,10 +271,11 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
                         <Link href={`${ledgerPath(ledger)}/members/${m.id}`} className="font-medium text-slate-900 hover:text-brand-700">
                           {m.name}
                         </Link>
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          {m.code}
-                          {m.status !== "ACTIVE" && <StatusBadge status={m.status} />}
-                        </div>
+                        {m.status !== "ACTIVE" && (
+                          <div className="text-xs">
+                            <StatusBadge status={m.status} />
+                          </div>
+                        )}
                       </td>
                       <td className="px-2 py-2 text-slate-700">{m.unitPath}</td>
                       <td className="px-2 py-2 whitespace-nowrap text-slate-700">{formatBnDate(m.joiningDate)}</td>
@@ -315,9 +315,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
                         <StatusBadge status={m.status} />
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">
-                      {m.code} · {m.unitPath}
-                    </p>
+                    <p className="text-xs text-slate-500">{m.unitPath}</p>
                     <p className="text-xs text-slate-500">
                       যোগদান {formatBnDate(m.joiningDate)}
                     </p>

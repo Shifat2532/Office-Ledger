@@ -204,7 +204,8 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
 
 * **One engine** (`services/reports.ts → buildMatrix`) serves the monthly report, the
   multi-month report (any set of up to 12 months), the in-app matrix, the PDF and the
-  Excel file. It reads live data only. A test snapshots the attendance, events,
+  Excel file. In the app both are one "রিপোর্ট" page: one selected month gives the
+  monthly report, several give the multi-month one. It reads live data only. A test snapshots the attendance, events,
   membership, assignment, session and person tables before and after generating every
   format and checks they are identical.
 * **Rows** are people active on at least one day of the selected months, grouped under
@@ -212,7 +213,7 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
   are respected, and a person with two memberships (after reactivation) gets one merged row.
 * **Columns** are sessions, each carrying programme name, date and month/year.
   Multi-month reports add a month header row.
-* **Cells:** a status, `·` (unmarked: on the roster but not recorded), `—` (not
+* **Cells:** a status sign (✓ উপস্থিত, ✓• লেট, ◐ ছুটি, ⊖ অনুপস্থিত), `·` (unmarked: on the roster but not recorded), `—` (not
   applicable), or blank for a future session. Unmarked and not applicable are counted
   separately. Present includes late, and late is shown separately.
 * **Filters:** programme, unit (subtree), and grouping (unit, thana, ward, uposhakha, or all).
@@ -222,7 +223,9 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
 * **PDF** (`reports/html.ts` + `reports/pdf.ts`): one HTML template, modelled on the
   paper কার্য বিবরণী, is used for both the preview (iframe, CSP: no scripts or external
   loads) and the PDF.
-  * Headless Chromium prints A4 portrait with repeating table headers and "Page x of y".
+  * Headless Chromium prints A4 with repeating table headers and "Page x of y": portrait
+    up to 12 programme columns, landscape above that. The status signs are drawn with CSS,
+    so they need no font.
   * Noto Sans Bengali (OFL) is inlined as a data URI and embedded as a subset. Chromium
     shapes conjuncts with HarfBuzz; this was verified with `pdffonts`/`pdftotext` and by
     rasterising pages.

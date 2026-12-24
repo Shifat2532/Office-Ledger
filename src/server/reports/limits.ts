@@ -1,5 +1,5 @@
 import type { Matrix } from "../services/reports";
-import { columnChunks } from "./html";
+import { columnChunks, isLandscape } from "./html";
 
 /*
  * Resource limits for PDF generation, measured on a 4-vCPU machine with the
@@ -10,6 +10,8 @@ import { columnChunks } from "./html";
  * ~18 GB and crash the process, so oversized PDFs are refused with guidance.
  */
 export const ROWS_PER_PAGE = 36;
+/** A4 landscape (more than 12 programme columns): measured ≈ 26–28 rows per page (300 × 20 → 23 pages, 300 × 101 → 68). */
+export const ROWS_PER_PAGE_LANDSCAPE = 24;
 
 export function pdfMaxPages(): number {
   const n = Number(process.env.PDF_MAX_PAGES);
@@ -19,7 +21,8 @@ export function pdfMaxPages(): number {
 /** Estimated A4 pages: every column chunk repeats all rows. */
 export function estimatePdfPages(m: Pick<Matrix, "rows" | "sessions">): number {
   const chunks = columnChunks(m.sessions.length).length;
-  return chunks * Math.max(1, Math.ceil(m.rows.length / ROWS_PER_PAGE)) + 1;
+  const perPage = isLandscape(m.sessions.length) ? ROWS_PER_PAGE_LANDSCAPE : ROWS_PER_PAGE;
+  return chunks * Math.max(1, Math.ceil(m.rows.length / perPage)) + 1;
 }
 
 export function pdfLimitInfo(m: Pick<Matrix, "rows" | "sessions">) {

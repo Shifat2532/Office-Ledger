@@ -297,7 +297,7 @@ export function AttendanceSheet({ ledger, sessionId }: { ledger: LedgerKey; sess
       <Card className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" placeholder="নাম বা আইডি খুঁজুন" value={q} onChange={(e) => setQ(e.target.value)} aria-label="খুঁজুন" />
+          <Input className="pl-9" placeholder="নাম খুঁজুন" value={q} onChange={(e) => setQ(e.target.value)} aria-label="খুঁজুন" />
         </div>
         <Select aria-label="তালিকার ধরন" value={groupLevel} onChange={(e) => (setGroupLevel(e.target.value as OrgLevelKey | "" | "ALL"), setGroupFilter(""))}>
           <option value="">ইউনিটভিত্তিক তালিকা</option>
@@ -487,7 +487,6 @@ const SheetRow = memo(function SheetRow({
           <span className="mr-1 text-slate-400">{toBnDigits(serial)}.</span>
           {row.name}
         </p>
-        <p className="text-[11px] text-slate-400">{row.code}</p>
       </div>
       <div className="flex items-center gap-1" role="group" aria-label={`${row.name} উপস্থিতি`}>
         {STATUS_ORDER.map((st) => (

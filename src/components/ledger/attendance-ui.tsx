@@ -6,8 +6,43 @@ import { LEVEL_LABEL, type OrgLevelKey } from "@/lib/org-levels";
 
 export type Status = "PRESENT" | "LATE" | "LEAVE" | "ABSENT";
 export const STATUS_ORDER: Status[] = ["PRESENT", "LEAVE", "ABSENT", "LATE"]; // as specified: P, ছুটি, অনুপস্থিত, লেট
-export const STATUS_TEXT: Record<Status, string> = { PRESENT: "P", LEAVE: "ছুটি", ABSENT: "অনুপস্থিত", LATE: "লেট" };
-export const STATUS_SHORT: Record<Status, string> = { PRESENT: "P", LEAVE: "ছু", ABSENT: "অ", LATE: "লে" };
+export const STATUS_TEXT: Record<Status, string> = { PRESENT: "উপস্থিত", LEAVE: "ছুটি", ABSENT: "অনুপস্থিত", LATE: "লেট" };
+const STATUS_NAME: Record<Status, string> = { PRESENT: "উপস্থিত", LEAVE: "ছুটি", ABSENT: "অনুপস্থিত", LATE: "লেট" };
+
+/** Report sign: ✓ উপস্থিত, ✓• লেট, ◐ ছুটি, ⊖ অনুপস্থিত (same as the PDF and Excel). */
+export function StatusMark({ status, className }: { status: Status; className?: string }) {
+  const tick = <path d="M2.5 8.5l3.2 3.2L12.5 4.5" fill="none" stroke="#047857" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />;
+  return (
+    <svg
+      role="img"
+      aria-label={STATUS_NAME[status]}
+      viewBox={status === "LATE" ? "0 0 20 16" : "0 0 16 16"}
+      className={cn("inline-block h-4", status === "LATE" ? "w-5" : "w-4", className)}
+      data-status={status}
+    >
+      <title>{STATUS_NAME[status]}</title>
+      {status === "PRESENT" && tick}
+      {status === "LATE" && (
+        <>
+          {tick}
+          <circle cx="17" cy="12" r="2" fill="#d97706" />
+        </>
+      )}
+      {status === "ABSENT" && (
+        <>
+          <circle cx="8" cy="8" r="6.2" fill="none" stroke="#be123c" strokeWidth="1.6" />
+          <path d="M5 8h6" stroke="#be123c" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )}
+      {status === "LEAVE" && (
+        <>
+          <circle cx="8" cy="8" r="6.2" fill="none" stroke="#0369a1" strokeWidth="1.6" />
+          <path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="#0369a1" />
+        </>
+      )}
+    </svg>
+  );
+}
 export const STATUS_FULL: Record<Status, string> = { PRESENT: "উপস্থিত", LEAVE: "ছুটিতে", ABSENT: "ছুটি ছাড়া অনুপস্থিত", LATE: "দেরিতে উপস্থিত" };
 
 export const STATUS_STYLE: Record<Status, { on: string; off: string; cell: string }> = {
@@ -66,7 +101,7 @@ export function Legend() {
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
       {STATUS_ORDER.map((s) => (
         <span key={s} className="inline-flex items-center gap-1">
-          <span className={cn("rounded px-1.5 font-semibold", STATUS_STYLE[s].cell)}>{STATUS_SHORT[s]}</span> {STATUS_FULL[s]}
+          <StatusMark status={s} /> {STATUS_FULL[s]}
         </span>
       ))}
       <span className="inline-flex items-center gap-1">

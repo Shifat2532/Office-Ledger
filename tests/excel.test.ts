@@ -59,13 +59,13 @@ describe("Excel template & export", () => {
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(["নির্দেশনা", "জনশক্তি", "ইউনিট তালিকা"]);
     const header = (wb.getWorksheet("জনশক্তি")!.getRow(1).values as unknown[]).filter(Boolean);
-    expect(header).toEqual(HEADERS);
+    expect(header).toEqual(["নাম *", "সাংগঠনিক ইউনিট *", "যোগদানের তারিখ *"]); // nothing else
     const units = wb.getWorksheet("ইউনিট তালিকা")!.getColumn(1).values.filter(Boolean).slice(1);
     expect(units).toContain("উত্তর থানা / ওয়ার্ড ১ / উপশাখা ক");
     expect(units[0]).toBe("রেডিয়্যান্ট একাডেমি");
   });
 
-  it("export contains only this account/ledger/filter and round-trips as 'unchanged'", async () => {
+  it("export has only name, unit and joining date for this account/ledger/filter; re-importing it adds nobody by accident", async () => {
     const { ctx, u } = await setup();
     await createMember(ctx, "SATHI", { orgUnitId: u.w1, name: "রফিক", mobile: "01711000000", joiningDate: OLD });
     await createMember(ctx, "SATHI", { orgUnitId: u.w3, name: "শফিক", joiningDate: OLD });
@@ -78,8 +78,9 @@ describe("Excel template & export", () => {
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
     const ws = wb.getWorksheet("জনশক্তি")!;
     expect(ws.rowCount).toBe(3);
-    expect(ws.getRow(2).getCell(2).value).toBe("রফিক");
-    expect(ws.getRow(2).getCell(1).value).toBe("M-00001");
+    expect(ws.getRow(1).values).toEqual([undefined, "নাম *", "সাংগঠনিক ইউনিট *", "যোগদানের তারিখ *"]);
+    expect(ws.getRow(2).getCell(1).value).toBe("রফিক");
+    expect(ws.getRow(2).getCell(2).value).toBe("উত্তর থানা / ওয়ার্ড ১");
 
     const filtered = await buildExport(ctx, "SATHI", { unitId: u.w3 });
     const wb2 = new ExcelJS.Workbook();
@@ -87,7 +88,9 @@ describe("Excel template & export", () => {
     expect(wb2.getWorksheet("জনশক্তি")!.rowCount).toBe(2);
 
     const preview = await createImportPreview(ctx, "SATHI", buf, "export.xlsx");
-    expect(preview.summary).toMatchObject({ total: 2, unchanged: 2, new: 0, update: 0, error: 0 });
+    // Import only adds people: the same names in the same units are flagged as duplicates.
+    expect(preview.summary).toMatchObject({ total: 2, duplicate: 2, new: 0, update: 0, error: 0 });
+    expect((await confirmImport(ctx, preview.batchId, {})).created).toBe(0);
   });
 });
 

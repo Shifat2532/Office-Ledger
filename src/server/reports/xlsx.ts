@@ -12,8 +12,9 @@ import { LEDGER_LABEL, LEDGER_TITLE, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE } from 
  * and sum in Excel.
  */
 
-const FILL: Record<string, string> = { P: "FFD1FAE5", "লে": "FFFEF3C7", "ছু": "FFE0F2FE", "অ": "FFFFE4E6", "·": "FFF1F5F9" };
-const TEXT: Record<string, string> = { PRESENT: "P", LATE: "লে", LEAVE: "ছু", ABSENT: "অ", U: "·", F: "", NA: "—" };
+/** Signs instead of letters: ✓ উপস্থিত, ✓• লেট, ◐ ছুটি, ⊖ অনুপস্থিত (coloured by conditional formatting). */
+const SIGN_COLOR: Record<string, string> = { "✓": "FF047857", "✓•": "FFB45309", "◐": "FF0369A1", "⊖": "FFBE123C", "·": "FF94A3B8" };
+const TEXT: Record<string, string> = { PRESENT: "✓", LATE: "✓•", LEAVE: "◐", ABSENT: "⊖", U: "·", F: "", NA: "—" };
 const thin = { style: "thin" as const, color: { argb: "FF94A3B8" } };
 const border = { top: thin, left: thin, bottom: thin, right: thin };
 // Bangla text in Kalpurush (the user's choice); Excel substitutes a Bangla font if it is not installed.
@@ -33,7 +34,7 @@ export async function renderReportXlsx(
   // ---------------- main sheet
   const ws = wb.addWorksheet("রিপোর্ট", { pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const groupHeader = opts.groupLevel === "ALL" ? "ইউনিট" : opts.groupLevel ? LEVEL_LABEL[opts.groupLevel] : "ইউনিট";
-  const fixed = ["ক্রম", "আইডি", groupHeader, `${ledger}দের নাম`];
+  const fixed = ["ক্রম", groupHeader, `${ledger}দের নাম`];
   const tail = ["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "মন্তব্য"];
   const nCols = fixed.length + m.sessions.length + tail.length;
 
@@ -79,7 +80,7 @@ export async function renderReportXlsx(
     for (const r of g.rows) {
       serial++;
       const cells = r.cells.map((c) => TEXT[c === null ? "NA" : c]);
-      const row = ws.addRow([serial, r.code, g.label, r.name, ...cells, r.totals.total, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, commentText(m.sessions, r.comments)]);
+      const row = ws.addRow([serial, g.label, r.name, ...cells, r.totals.total, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, commentText(m.sessions, r.comments)]);
       for (let col = 1; col <= nCols; col++) row.getCell(col).style = col === nCols ? noteStyle : col > fixed.length ? centerStyle : textStyle;
     }
   }
@@ -89,21 +90,20 @@ export async function renderReportXlsx(
     const to = ws.getColumn(fixed.length + m.sessions.length).letter;
     ws.addConditionalFormatting({
       ref: `${from}${firstDataRow}:${to}${lastDataRow}`,
-      rules: Object.entries(FILL).map(([text, argb], i) => ({
+      rules: Object.entries(SIGN_COLOR).map(([text, argb], i) => ({
         type: "cellIs" as const,
         operator: "equal" as const,
         priority: i + 1,
         formulae: [`"${text}"`],
-        style: { fill: { type: "pattern" as const, pattern: "solid" as const, bgColor: { argb } } },
+        style: { font: { bold: true, color: { argb } } },
       })),
     });
   }
   ws.autoFilter = { from: { row: filterRow, column: 1 }, to: { row: Math.max(filterRow, ws.rowCount), column: nCols } };
   ws.views = [{ state: "frozen", xSplit: fixed.length, ySplit: filterRow }];
   ws.getColumn(1).width = 6;
-  ws.getColumn(2).width = 10;
-  ws.getColumn(3).width = 16;
-  ws.getColumn(4).width = 28;
+  ws.getColumn(2).width = 16;
+  ws.getColumn(3).width = 28;
   for (let i = 0; i < m.sessions.length; i++) ws.getColumn(fixed.length + 1 + i).width = 11;
   for (let i = 0; i < tail.length; i++) ws.getColumn(fixed.length + m.sessions.length + 1 + i).width = 11;
   ws.getColumn(nCols).width = 40;
@@ -161,10 +161,10 @@ export async function renderReportXlsx(
     { header: "অর্থ", key: "m", width: 50 },
   ];
   for (const [sym, mean] of [
-    ["P", "উপস্থিত"],
-    ["লে", "দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য, আলাদাও দেখানো)"],
-    ["ছু", "ছুটিতে"],
-    ["অ", "ছুটি ছাড়া অনুপস্থিত"],
+    ["✓", "উপস্থিত"],
+    ["✓•", "দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য, আলাদাও দেখানো)"],
+    ["◐", "ছুটিতে"],
+    ["⊖", "ছুটি ছাড়া অনুপস্থিত"],
     ["·", "এখনো নেওয়া হয়নি (তালিকায় আছেন)"],
     ["—", "প্রযোজ্য নয় (যোগদানের আগে / অন্য ইউনিটে)"],
   ])

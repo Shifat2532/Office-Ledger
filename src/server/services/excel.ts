@@ -19,20 +19,22 @@ import { z } from "zod";
 
 export type ColKey = "code" | "name" | "unit" | "mobile" | "department" | "series" | "joiningDate" | "transferDate" | "status";
 
-export const COLUMNS: { key: ColKey; header: string; aliases: string[]; width: number; required?: boolean; importable: boolean }[] = [
+/**
+ * Template and export show only নাম, ইউনিট and যোগদানের তারিখ (`visible`). The other
+ * columns are still understood when a file made by an older version is uploaded.
+ */
+export const COLUMNS: { key: ColKey; header: string; aliases: string[]; width: number; required?: boolean; importable: boolean; visible?: boolean }[] = [
   { key: "code", header: "আইডি", aliases: ["id", "আইডি (id)", "code", "member id"], width: 12, importable: true },
-  { key: "name", header: "নাম", aliases: ["name", "নাম *"], width: 28, required: true, importable: true },
-  { key: "unit", header: "সাংগঠনিক ইউনিট", aliases: ["organisation", "organization", "unit", "সাংগঠনিক ইউনিট *"], width: 34, required: true, importable: true },
+  { key: "name", header: "নাম", aliases: ["name", "নাম *"], width: 32, required: true, importable: true, visible: true },
+  { key: "unit", header: "সাংগঠনিক ইউনিট", aliases: ["organisation", "organization", "unit", "সাংগঠনিক ইউনিট *"], width: 34, required: true, importable: true, visible: true },
   { key: "mobile", header: "মোবাইল", aliases: ["mobile", "phone"], width: 16, importable: true },
   { key: "department", header: "Department", aliases: ["ডিপার্টমেন্ট", "বিভাগ"], width: 18, importable: true },
   { key: "series", header: "Series", aliases: ["সিরিজ"], width: 12, importable: true },
-  { key: "joiningDate", header: "যোগদানের তারিখ", aliases: ["joining date", "যোগদানের তারিখ *"], width: 16, required: true, importable: true },
+  { key: "joiningDate", header: "যোগদানের তারিখ", aliases: ["joining date", "যোগদানের তারিখ *"], width: 18, required: true, importable: true, visible: true },
   { key: "transferDate", header: "ইউনিট পরিবর্তনের কার্যকর তারিখ", aliases: ["transfer date", "effective date"], width: 22, importable: true },
   { key: "status", header: "অবস্থা", aliases: ["status"], width: 12, importable: false },
 ];
 const COLUMN_LABEL = Object.fromEntries(COLUMNS.map((c) => [c.key, c.header])) as Record<ColKey, string>;
-
-const STATUS_LABEL = { ACTIVE: "সক্রিয়", INACTIVE: "নিষ্ক্রিয়", PROMOTED: "স্তর পরিবর্তিত" } as const;
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 5000;
@@ -50,20 +52,16 @@ function styleHeader(ws: ExcelJS.Worksheet) {
 
 function addUnitsSheet(wb: ExcelJS.Workbook, tree: UnitTree) {
   const ws = wb.addWorksheet(UNITS_SHEET);
-  ws.columns = [
-    { header: "সাংগঠনিক ইউনিট (এই লেখা হুবহু ব্যবহার করুন)", key: "path", width: 50 },
-    { header: "স্তর", key: "level", width: 12 },
-  ];
-  const lv = { SHAKHA: "শাখা", THANA: "থানা", WARD: "ওয়ার্ড", UPOSHAKHA: "উপশাখা" } as const;
+  ws.columns = [{ header: "সাংগঠনিক ইউনিট (এই লেখা হুবহু ব্যবহার করুন)", key: "path", width: 50 }];
   const active = tree.ordered.filter((u) => !u.archived);
-  for (const u of active) ws.addRow({ path: u.path, level: lv[u.level] });
+  for (const u of active) ws.addRow({ path: u.path });
   styleHeader(ws);
   return active.length;
 }
 
-function addDataSheet(wb: ExcelJS.Workbook, unitCount: number, includeStatus: boolean) {
+function addDataSheet(wb: ExcelJS.Workbook, unitCount: number) {
   const ws = wb.addWorksheet(DATA_SHEET);
-  const cols = COLUMNS.filter((c) => includeStatus || c.key !== "status");
+  const cols = COLUMNS.filter((c) => c.visible);
   ws.columns = cols.map((c) => ({ header: c.required ? `${c.header} *` : c.header, key: c.key, width: c.width }));
   styleHeader(ws);
   const unitCol = ws.getColumn("unit").letter;
@@ -76,9 +74,7 @@ function addDataSheet(wb: ExcelJS.Workbook, unitCount: number, includeStatus: bo
     errorTitle: "অবৈধ ইউনিট",
     error: `'${UNITS_SHEET}' শিট থেকে একটি ইউনিট নির্বাচন করুন`,
   });
-  for (const key of ["joiningDate", "transferDate"] as const) ws.getColumn(key).numFmt = "yyyy-mm-dd";
-  ws.getColumn("code").numFmt = "@";
-  ws.getColumn("mobile").numFmt = "@";
+  ws.getColumn("joiningDate").numFmt = "yyyy-mm-dd";
   return ws;
 }
 
@@ -88,13 +84,11 @@ function addInstructions(wb: ExcelJS.Workbook, ledger: LedgerType) {
   const lines = [
     `${LEDGER_TITLE[ledger]} লেজার — Excel Import নির্দেশনা`,
     "",
-    `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের তথ্য দিন। * চিহ্নিত ঘর আবশ্যক।`,
-    "২. নতুন জনশক্তির জন্য 'আইডি' ঘর খালি রাখুন। সংশোধনের জন্য Export করা ফাইলের আইডি অপরিবর্তিত রাখুন।",
-    `৩. 'সাংগঠনিক ইউনিট' ঘরে '${UNITS_SHEET}' শিটের নাম হুবহু লিখুন বা ড্রপডাউন থেকে বাছাই করুন।`,
-    "৪. তারিখ YYYY-MM-DD (যেমন 2026-09-15) অথবা DD/MM/YYYY ফরম্যাটে দিন।",
-    "৫. বিদ্যমান কারো ইউনিট পরিবর্তন করলে 'ইউনিট পরিবর্তনের কার্যকর তারিখ' দিতে হবে।",
-    "৬. Import-এর মাধ্যমে যোগদানের তারিখ পরিবর্তন, নিষ্ক্রিয়করণ বা উপস্থিতির কোনো তথ্য পরিবর্তন হয় না।",
-    "৭. Import করার আগে সম্পূর্ণ প্রিভিউ দেখানো হবে — নতুন, সংশোধন, ডুপ্লিকেট ও ভুল আলাদাভাবে।",
+    `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের নাম, ইউনিট ও যোগদানের তারিখ দিন।`,
+    `২. 'সাংগঠনিক ইউনিট' ঘরে '${UNITS_SHEET}' শিটের নাম হুবহু লিখুন বা ড্রপডাউন থেকে বাছাই করুন।`,
+    "৩. তারিখ YYYY-MM-DD (যেমন 2026-09-15) অথবা DD/MM/YYYY ফরম্যাটে দিন।",
+    "৪. Import শুধু নতুন জনশক্তি যোগ করে। কারও তথ্য বদলাতে অ্যাপে তাঁর পাতা ব্যবহার করুন।",
+    "৫. Import করার আগে সম্পূর্ণ প্রিভিউ দেখানো হবে — নতুন, ডুপ্লিকেট ও ভুল আলাদাভাবে।",
   ];
   lines.forEach((l, i) => {
     const r = ws.getRow(i + 1);
@@ -110,7 +104,7 @@ export async function buildTemplate(ctx: LedgerCtx, ledger: LedgerType): Promise
   wb.creator = "Office Ledger";
   addInstructions(wb, ledger);
   const n = countActive(tree);
-  addDataSheet(wb, n, false);
+  addDataSheet(wb, n);
   addUnitsSheet(wb, tree);
   wb.views = [{ x: 0, y: 0, width: 10000, height: 20000, firstSheet: 0, activeTab: 1, visibility: "visible" }];
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -125,20 +119,8 @@ export async function buildExport(ctx: LedgerCtx, ledger: LedgerType, query: unk
   const tree = await loadUnitTree(db, ctx, ledger);
   const wb = new ExcelJS.Workbook();
   wb.creator = "Office Ledger";
-  const ws = addDataSheet(wb, countActive(tree), true);
-  for (const m of items) {
-    ws.addRow({
-      code: m.code,
-      name: m.name,
-      unit: m.unitPath,
-      mobile: m.mobile ?? "",
-      department: m.department ?? "",
-      series: m.series ?? "",
-      joiningDate: toDate(m.joiningDate),
-      transferDate: null,
-      status: STATUS_LABEL[m.status],
-    });
-  }
+  const ws = addDataSheet(wb, countActive(tree));
+  for (const m of items) ws.addRow({ name: m.name, unit: m.unitPath, joiningDate: toDate(m.joiningDate) });
   addUnitsSheet(wb, tree);
   addInstructions(wb, ledger);
   await audit(db, ctx, "member.export", "member", null, { after: { ledger, count: items.length } });

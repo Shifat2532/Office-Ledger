@@ -129,10 +129,14 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   assert(wb.worksheets.map((w) => w.name).join('|') === 'রিপোর্ট|সারসংক্ষেপ|কর্মসূচি-পরামর্শ-সিদ্ধান্ত|সংকেত', 'Excel sheets: report, summary, notes, legend');
 
   // ---- multi-month report
-  await p.goto(base + '/ledger/sathi/multi-month'); await p.waitForLoadState('networkidle');
+  await p.goto(base + '/ledger/sathi/report'); await p.waitForLoadState('networkidle');
   await p.waitForSelector('[data-testid=matrix]');
   const pressed = await p.locator('[aria-label="মাস নির্বাচন"] button[aria-pressed=true]').count();
-  assert(pressed >= 1, `default month selection (${pressed} months visible in this year)`);
+  assert(pressed === 1 && (await p.locator('h1').textContent()) === 'রিপোর্ট', 'one রিপোর্ট page, current month selected by default');
+  // A second month makes it the combined multi-month report.
+  await p.locator('[aria-label="মাস নির্বাচন"] button').nth(M === 1 ? 1 : M - 2).click();
+  await p.waitForFunction(() => document.querySelectorAll('[aria-label="মাস নির্বাচন"] button[aria-pressed=true]').length === 2);
+  await p.waitForSelector('[data-testid=month-header]');
   const mh = await p.locator('[data-testid=month-header]').allTextContents();
   assert(mh.some((x) => x.includes(MONTHS[M - 1])), `month header row identifies each session's month (${mh.join(', ')})`);
   await p.locator('[aria-label="মাস নির্বাচন"] button', { hasText: MONTHS[M - 1] }).click(); // deselect current month

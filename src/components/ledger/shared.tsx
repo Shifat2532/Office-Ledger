@@ -105,7 +105,7 @@ export function DuplicateList({ candidates }: { candidates: DuplicateCandidate[]
     <ul className="space-y-1.5">
       {candidates.map((c) => (
         <li key={c.personId} className="rounded-md bg-white/70 px-2 py-1.5 text-xs">
-          <span className="font-medium">{c.name}</span> <span className="text-slate-500">({c.code})</span>
+          <span className="font-medium">{c.name}</span>
           {c.unitPath && <span className="text-slate-600"> · {c.unitPath}</span>}
           {c.mobile && <span className="text-slate-600"> · {c.mobile}</span>}
           {c.status && <span className="text-slate-600"> · {STATUS_LABEL[c.status]}</span>}

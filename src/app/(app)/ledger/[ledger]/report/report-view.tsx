@@ -18,13 +18,17 @@ type Periods = { current: { year: number; month: number }; years: number[] };
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 const MAX = 12;
 
-export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
+/**
+ * "রিপোর্ট": one page for every report. Pick one month for the monthly report, or
+ * several (up to 12) for one combined table; view, preview, print or download either.
+ */
+export function ReportView({ ledger }: { ledger: LedgerKey }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const [periods, setPeriods] = useState<Periods | null>(null);
   const [programmes, setProgrammes] = useState<ProgrammeOption[]>([]);
-  const [data, setData] = useState<(MatrixData & { notes: NoteMonth[] }) | null>(null);
+  const [data, setData] = useState<(MatrixData & { notes: NoteMonth[]; summary: { notApplicable?: number } }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const label = LEDGER_LABEL[ledger];
 
@@ -35,29 +39,19 @@ export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
     ]).catch((e) => toast.error(e instanceof ApiError ? e.message : "লোড করা যায়নি"));
   }, [ledger]);
 
-  // Default: the last three months up to the current one.
-  const defaultMonths = useMemo(() => {
-    if (!periods) return [];
-    const out: string[] = [];
-    let { year: y, month: m } = periods.current;
-    for (let i = 0; i < 3; i++) {
-      out.unshift(ym(y, m));
-      m--;
-      if (m === 0) {
-        m = 12;
-        y--;
-      }
-    }
-    return out;
-  }, [periods]);
+  // Default: the current month.
+  const defaultMonths = useMemo(() => (periods ? [ym(periods.current.year, periods.current.month)] : []), [periods]);
   const months = (sp.get("months") ?? defaultMonths.join(",")).split(",").filter(Boolean);
   const [viewYear, setViewYear] = useState<number | null>(null);
-  const shownYear = viewYear ?? periods?.current.year ?? 0;
+  const shownYear = viewYear ?? (months.length ? Number([...months].sort().at(-1)!.slice(0, 4)) : (periods?.current.year ?? 0));
   const programmeId = sp.get("programme") ?? "";
   const unitId = sp.get("unit") ?? "";
   const group = (sp.get("group") ?? "") as GroupLevel;
 
-  const q = new URLSearchParams({ months: [...months].sort().join(",") });
+  // One month: the monthly report; several: the combined multi-month report.
+  const single = months.length === 1;
+  const kind = single ? "monthly" : "multi";
+  const q = single ? new URLSearchParams({ year: String(Number(months[0]!.slice(0, 4))), month: String(Number(months[0]!.slice(5, 7))) }) : new URLSearchParams({ months: [...months].sort().join(",") });
   if (programmeId) q.set("programmeId", programmeId);
   if (unitId) q.set("unitId", unitId);
   if (group) q.set("group", group);
@@ -67,11 +61,11 @@ export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
     if (!months.length) return;
     setData(null);
     setError(null);
-    api<MatrixData & { notes: NoteMonth[] }>(`${ledgerApi(ledger)}/reports/multi?${query}`)
+    api<MatrixData & { notes: NoteMonth[]; summary: { notApplicable?: number } }>(`${ledgerApi(ledger)}/reports/${kind}?${query}`)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e.message : "লোড করা যায়নি"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ledger, query]);
+  }, [ledger, kind, query]);
 
   if (!periods) return <Spinner />;
   const setParam = (patch: Record<string, string>) => {
@@ -95,10 +89,10 @@ export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">একাধিক মাসের রিপোর্ট</h1>
-          <p className="text-sm text-slate-500">{label} · নির্বাচিত মাসগুলোর সব প্রোগ্রাম এক ছকে — প্রতিটি সেশন মাস ও তারিখসহ</p>
+          <h1 className="text-2xl font-semibold">রিপোর্ট</h1>
+          <p className="text-sm text-slate-500">{label} · এক মাস বাছলে মাসিক রিপোর্ট, একাধিক মাস বাছলে সবগুলো এক ছকে</p>
         </div>
-        <ReportActions ledger={ledger} kind="multi" query={query} disabled={!data || !months.length} pdf={data?.pdf} />
+        <ReportActions ledger={ledger} kind={kind} query={query} disabled={!data || !months.length} pdf={data?.pdf} />
       </div>
 
       <Card className="space-y-3 p-3">
@@ -155,10 +149,11 @@ export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
           <SummaryCards c={data.summary} totalLabel="মোট প্রযোজ্য উপস্থিতি-ঘর" />
           <p className="text-sm text-slate-600" data-testid="report-meta">
             {data.accountName} · মোট {label} {toBnDigits(data.summary.workforce)} জন · প্রোগ্রাম {toBnDigits(data.summary.sessions)}টি
+            {data.summary.notApplicable !== undefined && <> · প্রযোজ্য নয় {toBnDigits(data.summary.notApplicable)}টি ঘর</>}
           </p>
           <Legend />
           <ReportMatrix ledger={ledger} data={data} groupLevel={group} />
-          <NotesView ledger={ledger} notes={data.notes} multi />
+          <NotesView ledger={ledger} notes={data.notes} multi={!single} />
         </>
       )}
     </div>

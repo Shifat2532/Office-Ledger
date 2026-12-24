@@ -31,12 +31,13 @@ html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 const TOOLBAR = `<div class="print-toolbar" role="region" aria-label="প্রিন্ট">
 <button type="button" id="print-btn">প্রিন্ট / PDF হিসেবে সেভ</button>
-<p>প্রিন্ট উইন্ডোতে গন্তব্য (Destination) <b>"Save as PDF"</b> বাছাই করুন, বিন্যাস <b>Portrait</b>, কাগজ <b>A4</b>; "Headers and footers" বন্ধ ও "Background graphics" চালু রাখুন।</p>
+<p>প্রিন্ট উইন্ডোতে গন্তব্য (Destination) <b>"Save as PDF"</b> বাছাই করুন, বিন্যাস <b>@ORIENT@</b>, কাগজ <b>A4</b>; "Headers and footers" বন্ধ ও "Background graphics" চালু রাখুন।</p>
 </div>`;
 
 /** Turns the report document into the browser print view (content untouched). */
 export function toPrintDocument(reportHtml: string): string {
   const withCss = reportHtml.replace("</head>", `${PRINT_CSS}</head>`);
-  const withBar = withCss.replace("<body>", `<body>\n${TOOLBAR}`);
+  const orient = reportHtml.includes("size: A4 landscape") ? "Landscape (আড়াআড়ি)" : "Portrait (খাড়া)";
+  const withBar = withCss.replace("<body>", `<body>\n${TOOLBAR.replace("@ORIENT@", orient)}`);
   return withBar.replace("</body>", `<script>${PRINT_SCRIPT}</script>\n</body>`);
 }

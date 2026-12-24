@@ -252,14 +252,15 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual(["রিপোর্ট", "সারসংক্ষেপ", "কর্মসূচি-পরামর্শ-সিদ্ধান্ত", "সংকেত"]);
     const ws = wb.getWorksheet("রিপোর্ট")!;
     expect(ws.autoFilter).toBeTruthy();
-    expect(ws.views[0]).toMatchObject({ state: "frozen", xSplit: 4 });
+    expect(ws.views[0]).toMatchObject({ state: "frozen", xSplit: 3 });
     const rows = ws.getSheetValues().filter(Boolean) as unknown[][];
     const flat = rows.map((r) => (r as unknown[]).filter((x) => x != null).map(String));
     expect(flat.some((r) => r.includes("মাস"))).toBe(true);
     expect(flat.some((r) => r.includes("প্রোগ্রামের তারিখ") && r.includes(TODAY))).toBe(true);
     const dataRow = flat.find((r) => r.includes("আব্দুল্লাহ আল মাহমুদ"))!;
-    expect(dataRow).toContain("লে");
-    expect(dataRow).toContain("P");
+    expect(dataRow).toContain("✓•"); // লেট
+    expect(dataRow).toContain("✓"); // উপস্থিত
+    expect(dataRow).not.toContain("P");
     const notes = wb.getWorksheet("কর্মসূচি-পরামর্শ-সিদ্ধান্ত")!;
     expect(notes.getRow(2).getCell(5).value).toBe("নিয়মিত উপস্থিত থাকুন");
   });

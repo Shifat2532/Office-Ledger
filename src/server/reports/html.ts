@@ -7,7 +7,8 @@ import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEDGER_TITLE, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } from "@/lib/org-levels";
 
 /*
- * Printable report (A4 portrait) modelled on the paper "কার্য বিবরণী":
+ * Printable report (A4 portrait; landscape when it has more than 12 programme columns)
+ * modelled on the paper "কার্য বিবরণী":
  * title, branch / month / total lines, a table grouped by unit with a group
  * cell "নাম (n)", programme columns with a "প্রোগ্রামের তারিখঃ" and
  * "মোট উপস্থিতিঃ" row, and কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ.
@@ -33,7 +34,10 @@ function fonts(): string {
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export const CELL_TEXT: Record<string, string> = { PRESENT: "P", LATE: "লে", LEAVE: "ছু", ABSENT: "অ", U: "·", F: "", NA: "—" };
+/** Status cells are drawn with CSS (no font needed): ✓ উপস্থিত, ✓• লেট, ◐ ছুটি, ⊖ অনুপস্থিত. */
+export const CELL_TEXT: Record<string, string> = { PRESENT: "", LATE: "", LEAVE: "", ABSENT: "", U: "·", F: "", NA: "—" };
+/** Accessible names for the signs (title attribute, also read by the preview tests). */
+const CELL_TITLE: Record<string, string> = { PRESENT: "উপস্থিত", LATE: "লেট", LEAVE: "ছুটি", ABSENT: "অনুপস্থিত" };
 const CELL_CLASS: Record<string, string> = { PRESENT: "p", LATE: "l", LEAVE: "v", ABSENT: "a", U: "u", F: "f", NA: "na" };
 const cellKey = (c: Cell) => (c === null ? "NA" : c);
 
@@ -96,12 +100,20 @@ function notesHtml(notes: { year: number; month: number; notes: NotesByKind }[],
  */
 export const COLS_PER_TABLE = 12;
 export const COLS_IN_LAST_TABLE = 5;
+/** On A4 landscape (reports with more than COLS_PER_TABLE programme columns). */
+export const COLS_PER_TABLE_LANDSCAPE = 20;
+export const COLS_IN_LAST_TABLE_LANDSCAPE = 13;
 
-/** Splits n programme columns into tables (sizes ≤ COLS_PER_TABLE, the last ≤ COLS_IN_LAST_TABLE). */
+/** Large reports (more than 12 programme columns) are printed on A4 landscape. */
+export const isLandscape = (programmeColumns: number) => programmeColumns > COLS_PER_TABLE;
+
+/** Splits n programme columns into tables (sizes ≤ per-table limit; the last, with the totals, smaller). */
 export function columnChunks(n: number): number[][] {
-  if (n <= COLS_IN_LAST_TABLE) return [Array.from({ length: n }, (_, i) => i)];
-  const k = 1 + Math.ceil((n - COLS_IN_LAST_TABLE) / COLS_PER_TABLE);
-  const last = Math.max(Math.min(COLS_IN_LAST_TABLE, Math.ceil(n / k)), n - (k - 1) * COLS_PER_TABLE);
+  const per = isLandscape(n) ? COLS_PER_TABLE_LANDSCAPE : COLS_PER_TABLE;
+  const lastMax = isLandscape(n) ? COLS_IN_LAST_TABLE_LANDSCAPE : COLS_IN_LAST_TABLE;
+  if (n <= lastMax) return [Array.from({ length: n }, (_, i) => i)];
+  const k = 1 + Math.ceil((n - lastMax) / per);
+  const last = Math.max(Math.min(lastMax, Math.ceil(n / k)), n - (k - 1) * per);
   const rest = n - last;
   const sizes = Array.from({ length: k - 1 }, (_, i) => Math.floor(rest / (k - 1)) + (i < rest % (k - 1) ? 1 : 0));
   sizes.push(last);
@@ -163,7 +175,7 @@ export function renderReportHtml(
             const grp = hasGroupCol && k === 0 ? `<td rowspan="${g.rows.length}" class="grp">${esc(g.label)}<br><span class="cnt">(${toBnDigits(g.rows.length)})</span></td>` : "";
             const cells = cols.map((i) => {
               const key = cellKey(r.cells[i]!);
-              return `<td class="c ${CELL_CLASS[key]}">${CELL_TEXT[key]}</td>`;
+              return CELL_TITLE[key] ? `<td class="c ${CELL_CLASS[key]}" title="${CELL_TITLE[key]}"></td>` : `<td class="c ${CELL_CLASS[key]}">${CELL_TEXT[key]}</td>`;
             });
             const tots = isLast
               ? `<td class="c">${toBnDigits(r.totals.total)}</td><td class="c b">${toBnDigits(r.totals.present)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
@@ -184,7 +196,7 @@ export function renderReportHtml(
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(LEDGER_TITLE[m.ledger])} কার্য বিবরণী</title>
 <style>
 ${fonts()}
-@page { size: A4 portrait; margin: 10mm 9mm 12mm; }
+@page { size: A4 ${isLandscape(m.sessions.length) ? "landscape" : "portrait"}; margin: 10mm 9mm 12mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; font-family: "Times New Roman", "Liberation Serif", Tinos, "Kalpurush", serif; color: #111; font-size: 9.5pt; line-height: 1.35; }
 body { padding: 6mm; background: #fff; }
@@ -214,8 +226,13 @@ table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-br
 .grid .meta-row td { font-size: 8.5pt; }
 .grid .blank { border-top: none; border-bottom: none; }
 .sn { color: #555; }
-.p { color: #065f46; font-weight: 700; } .l { color: #92400e; font-weight: 700; background: #fef3c7; }
-.v { color: #075985; font-weight: 700; } .a { color: #9f1239; font-weight: 700; }
+.grid td.p::before, .grid td.l::before, .legend i.p { content: ""; display: inline-block; width: 4px; height: 8px; border: solid #047857; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); vertical-align: middle; }
+.grid td.l::after, .legend i.dot { content: ""; display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: #d97706; margin-left: 4px; vertical-align: middle; }
+.grid td.a::before, .grid td.v::before, .legend i.a, .legend i.v { content: ""; display: inline-block; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.grid td.a::before, .legend i.a { border: 1.5px solid #be123c; background: linear-gradient(#be123c, #be123c) center / 5px 1.5px no-repeat; }
+.grid td.v::before, .legend i.v { border: 1.5px solid #0369a1; background: linear-gradient(90deg, transparent 50%, #0369a1 50%); }
+.legend i { margin: 0 3px 0 2px; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .u { color: #94a3b8; } .na { color: #cbd5e1; } .f { color: #cbd5e1; }
 .note h3 { font-size: 11pt; text-decoration: underline; margin: 10px 0 4px; font-weight: 700; }
 .note ol { list-style: none; margin: 0; padding: 0; }
@@ -246,7 +263,7 @@ ${filters ? `<div class="filters">${filters}</div>` : ""}
 <span>মোট প্রযোজ্য: <b>${toBnDigits(s.total)}</b></span>
 <span>প্রযোজ্য নয়: <b>${toBnDigits(s.notApplicable)}</b></span>
 </div>
-<div class="legend"><b>সংকেত:</b> <span>P = উপস্থিত</span><span>লে = দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য)</span><span>ছু = ছুটিতে</span><span>অ = ছুটি ছাড়া অনুপস্থিত</span><span>· = এখনো নেওয়া হয়নি</span><span>— = প্রযোজ্য নয় (যোগদানের আগে/অন্য ইউনিটে)</span></div>
+<div class="legend"><b>সংকেত:</b> <span><i class="p"></i> উপস্থিত</span><span><i class="p"></i><i class="dot"></i> দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য)</span><span><i class="v"></i> ছুটিতে</span><span><i class="a"></i> ছুটি ছাড়া অনুপস্থিত</span><span>· = এখনো নেওয়া হয়নি</span><span>— = প্রযোজ্য নয় (যোগদানের আগে/অন্য ইউনিটে)</span></div>
 <div class="notes-below">${notesHtml(notes, multi)}</div>
 <div class="foot">প্রস্তুত: ${esc(stamp)} · অফিস লেজার</div>
 </body></html>`;

@@ -84,7 +84,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   const dup = await p.request.post(base + '/api/auth/signup', { ...H, data: { level: 'SHAKHA', rootName: 'অন্য', username: user.toUpperCase(), password: 'secret123', confirmPassword: 'secret123', children: [] } });
   assert(dup.status() === 409, `duplicate username (case-insensitive) refused (${dup.status()})`);
 
-  // ---- older multi-level structure (accounts created before the flat units) still manageable
+  // ---- older multi-level structure: the units page shows only the per-ledger units now
   const lctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
   const lp = await lctx.newPage();
   lp.on('pageerror', (e) => errors.push(e.message));
@@ -94,39 +94,14 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   {
   const p = lp;
   await p.goto(base + '/settings/structure');
-  await p.waitForSelector('text=পুরোনো স্তরভিত্তিক কাঠামো');
-  await p.waitForSelector('text=শহিদুল হল');
-  await p.click('button[aria-label="দক্ষিণ থানা-এর অধীনে যুক্ত করুন"]');
-  await p.fill('input[aria-label="ওয়ার্ড 1-এর নাম"]', 'সিভিল');
-  await p.click('text=আরও যুক্ত করুন');
-  await p.fill('input[aria-label="ওয়ার্ড 2-এর নাম"]', 'আবাসিক');
-  await p.click('role=dialog >> text=সংরক্ষণ');
-  await p.waitForSelector('text=আবাসিক');
-  assert(true, 'two wards added under দক্ষিণ থানা');
-  await p.click('button[aria-label="সিভিল নাম পরিবর্তন"]');
-  await p.fill('input[aria-label="নতুন নাম"]', 'সিভিল ইঞ্জিনিয়ারিং');
-  await p.click('role=dialog >> text=সংরক্ষণ');
-  await p.waitForSelector('text=সিভিল ইঞ্জিনিয়ারিং');
-  assert(true, 'unit renamed');
-  await p.click('button[aria-label="আবাসিক বাদ দিন"]');
-  await p.click('text=স্থায়ীভাবে মুছুন');
-  await p.waitForSelector('text=আবাসিক', { state: 'detached' });
-  assert(true, 'empty unit deleted permanently');
-  await p.click('button[aria-label="মেকানিক্যাল বাদ দিন"]');
-  await p.click('role=dialog >> text=আর্কাইভ করুন');
-  await p.waitForSelector('text=মেকানিক্যাল', { state: 'detached' });
-  assert(true, 'unit archived (hidden by default)');
-  await p.check('text=আর্কাইভ করা ইউনিট দেখান');
-  await p.waitForSelector('text=মেকানিক্যাল');
-  await p.locator('button:has-text("পুনরুদ্ধার")').first().click();
-  await p.click('role=dialog >> text=পুনরুদ্ধার করুন');
-  await p.waitForFunction(() => ![...document.querySelectorAll('main button')].some((x) => x.textContent.includes('পুনরুদ্ধার')));
-  // With nothing archived any more, the "show archived" toggle disappears.
-  await p.waitForSelector('text=আর্কাইভ করা ইউনিট দেখান', { state: 'detached' });
-  await p.waitForSelector('text=মেকানিক্যাল');
-  assert(true, 'archived unit restored');
+  await p.waitForSelector('[data-testid=units-tab-SATHI]');
+  await p.waitForLoadState('networkidle');
+  const main = await p.locator('main').textContent();
+  assert(!main.includes('পুরোনো স্তরভিত্তিক কাঠামো') && !main.includes('শহিদুল হল'), 'units page: no শাখা/থানা/ওয়ার্ড section, only the ledger units');
+  const tabs = await p.locator('[role=tab]').allTextContents();
+  assert(tabs.length === 5 && tabs[0].startsWith('সেক্রেটারিয়েট') && tabs[1].startsWith('দায়িত্বশীল বৈঠক'), `five ledger tabs (${tabs.join(' | ')})`);
   const units = (await (await p.request.get(base + '/api/ledgers/sathi/units')).json()).units;
-  assert(units.length === 7 && units.some((u) => u.name === 'সিভিল ইঞ্জিনিয়ারিং') && !units.some((u) => u.name === 'আবাসিক'), `API reflects the structure (${units.length} units)`);
+  assert(units.some((u) => u.name === 'শহিদুল হল'), 'older units are kept (data untouched)');
   }
   await lctx.close();
 

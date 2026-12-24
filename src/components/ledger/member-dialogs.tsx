@@ -92,7 +92,7 @@ export function MemberFormDialog({
       },
     );
     if (saved) {
-      toast.success(member ? "তথ্য সংশোধন হয়েছে" : `${saved.name} (${saved.code}) যুক্ত হয়েছে`);
+      toast.success(member ? "তথ্য সংশোধন হয়েছে" : `${saved.name} যুক্ত হয়েছে`);
       onSaved(saved);
     }
   }
@@ -310,7 +310,7 @@ export function ChangeLedgerDialog({
         <Field label="মন্তব্য (ঐচ্ছিক)" htmlFor="cl-reason">
           <Input id="cl-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
-        <Alert tone="brand">একই ব্যক্তি ও একই আইডি ({member.code}) বজায় থাকবে। আগের স্তরের সব উপস্থিতি ও ইতিহাস অপরিবর্তিত থাকবে।</Alert>
+        <Alert tone="brand">একই ব্যক্তি হিসেবে থাকবেন। আগের স্তরের সব উপস্থিতি ও ইতিহাস অপরিবর্তিত থাকবে।</Alert>
       </div>
     </Modal>
   );

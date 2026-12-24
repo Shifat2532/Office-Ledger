@@ -8,7 +8,7 @@ import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEVEL_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Card, Select } from "@/components/ui";
 import { ledgerPath } from "./shared";
-import { groupLabelHeader, groupUnit, STATUS_SHORT, STATUS_STYLE, type Counts, type Status, type UnitInfo } from "./attendance-ui";
+import { groupLabelHeader, groupUnit, StatusMark, type Counts, type Status, type UnitInfo } from "./attendance-ui";
 
 export type MatrixCell = Status | "U" | "F" | null;
 export type MatrixData = {
@@ -69,7 +69,7 @@ function CellView({ c }: { c: MatrixCell }) {
   if (c === null) return <span className="text-slate-300">—</span>;
   if (c === "F") return <span className="text-slate-300"> </span>;
   if (c === "U") return <span className="inline-block w-7 rounded bg-slate-100 text-slate-400">·</span>;
-  return <span className={cn("inline-block w-7 rounded text-xs leading-6 font-semibold", STATUS_STYLE[c].cell)}>{STATUS_SHORT[c]}</span>;
+  return <StatusMark status={c} className="align-middle" />;
 }
 
 /** Person × session matrix laid out like the paper form. */

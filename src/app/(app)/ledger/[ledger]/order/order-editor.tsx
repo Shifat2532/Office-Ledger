@@ -202,7 +202,6 @@ export function OrderEditor({ ledger }: { ledger: LedgerKey }) {
                       <span className="block truncate font-medium text-slate-900" data-testid="order-name">
                         {it.name}
                       </span>
-                      <span className="block text-xs text-slate-500">{it.code}</span>
                     </span>
                     <span className="flex shrink-0 gap-1">
                       <button

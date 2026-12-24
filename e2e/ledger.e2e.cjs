@@ -79,12 +79,11 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await tplResp.body());
   const ws = wb.getWorksheet('জনশক্তি');
-  for (let i = 1; i <= 30; i++) ws.addRow([null, `ইমপোর্ট সাথী ${i}`, i % 2 ? 'উত্তর থানা / মেকানিক্যাল' : 'দক্ষিণ থানা', `0190000${String(i).padStart(4, '0')}`, 'সিভিল', '২০', '2026-03-01']);
-  ws.addRow([null, '', 'ভুল ইউনিট', '12', null, null, 'কাল']); // error row 32
-  ws.addRow([null, 'হাসানুল বান্না', 'উত্তর থানা / ইসিই', null, null, null, '2026-03-01']); // duplicate row 33
-  // Update row: name + department change; joining date = the bulk-added one (1st of this month).
-  const monthStart = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()).slice(0, 8) + '01';
-  ws.addRow(['M-00002', 'হাসানুল বান্না (সংশোধিত)', 'উত্তর থানা / ইসিই', null, 'ইইই', null, monthStart]); // update row 34
+  // The template has only নাম, সাংগঠনিক ইউনিট, যোগদানের তারিখ.
+  assert(JSON.stringify(ws.getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'যোগদানের তারিখ *']), 'template: only name, unit, joining date');
+  for (let i = 1; i <= 30; i++) ws.addRow([`ইমপোর্ট সাথী ${i}`, i % 2 ? 'উত্তর থানা / মেকানিক্যাল' : 'দক্ষিণ থানা', '2026-03-01']);
+  ws.addRow(['', 'ভুল ইউনিট', 'কাল']); // error row 32
+  ws.addRow(['হাসানুল বান্না', 'উত্তর থানা / ইসিই', '2026-03-01']); // duplicate row 33
   const file = S + 'upload.xlsx';
   await wb.xlsx.writeFile(file);
   await p.goto(base + '/ledger/sathi/import'); await p.waitForLoadState('networkidle');
@@ -92,7 +91,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.waitForSelector('text=নিশ্চিত করে Import করুন');
   const counts = await p.locator('button[aria-pressed] span.text-lg').allTextContents();
   log('preview counts [all,new,update,dup,err,unchanged] =', counts.join(','));
-  assert(counts.join(',') === '৩৩,৩০,১,১,১,০', 'preview classifies new/update/duplicate/error');
+  assert(counts.join(',') === '৩২,৩০,০,১,১,০', 'preview classifies new/duplicate/error');
   assert(await p.locator('text=[নাম]').count() === 1 && await p.locator('text=[সাংগঠনিক ইউনিট]').count() === 1, 'row+column errors shown');
   await p.screenshot({ path: S + 'import-preview-errors.png', fullPage: true });
   assert(await p.locator('button:has-text("নিশ্চিত করে Import করুন")').isDisabled(), 'confirm blocked while errors present');
@@ -103,7 +102,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.waitForSelector('text=Import সম্পন্ন');
   const res = await p.locator('text=নতুন যুক্ত').textContent();
   log('import result:', res);
-  assert(/নতুন যুক্ত ৩০ জন · সংশোধিত ১ জন/.test(res), 'import created 30 & updated 1, skipped dup+error');
+  assert(/নতুন যুক্ত ৩০ জন/.test(res), 'import created 30, skipped dup+error');
 
   // ---- list: pagination, filters, search
   await p.goto(base + '/ledger/sathi/members');
@@ -122,7 +121,8 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', '');
   await p.fill('input[aria-label="খুঁজুন"]', 'বান্না');
   await p.waitForSelector('text=মোট ১ জন');
-  assert(await p.locator('td >> text=হাসানুল বান্না (সংশোধিত)').count() === 1, 'search works and import update applied');
+  assert(await p.locator('td >> text=হাসানুল বান্না').count() === 1, 'search works (the duplicate import row was skipped)');
+  assert(await p.locator('text=/M-0\\d{4}/').count() === 0, 'no member ID shown in the list');
   await p.fill('input[aria-label="খুঁজুন"]', '');
   await p.waitForTimeout(1500);
   await p.waitForSelector('text=মোট ৩৪ জন');
@@ -134,8 +134,8 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   // by row position: the list follows the manual order (people in the order they were added).
   const rows = p.locator('tbody tr');
   const pick = async () => {
-    await rows.filter({ hasText: 'M-00001' }).locator('input[type=checkbox]').check();
-    await rows.filter({ hasNotText: 'M-00001' }).filter({ hasNotText: 'M-00002' }).filter({ hasNotText: 'বিদ্যুৎ' }).first().locator('input[type=checkbox]').check();
+    await rows.filter({ hasText: 'আব্দুল্লাহ আল মাহমুদ' }).first().locator('input[type=checkbox]').check(); // the first one added (M-00001)
+    await rows.filter({ hasNotText: 'আব্দুল্লাহ আল মাহমুদ' }).filter({ hasNotText: 'হাসানুল বান্না' }).filter({ hasNotText: 'বিদ্যুৎ' }).first().locator('input[type=checkbox]').check();
   };
   await pick();
   await p.waitForSelector('text=২ জন নির্বাচিত');
@@ -159,6 +159,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   const exPath = S + 'export.xlsx'; await dl.saveAs(exPath);
   const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.readFile(exPath);
   assert(wb2.getWorksheet('জনশক্তি').rowCount === 35, 'export has 34 members + header');
+  assert(JSON.stringify(wb2.getWorksheet('জনশক্তি').getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'যোগদানের তারিখ *']), 'export: only name, unit, joining date');
 
   // ---- member detail: promote to সদস্য, history kept
   // M-00001 was transferred today → same-day ledger change is correctly refused; verify the message
@@ -179,7 +180,9 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.click('role=dialog >> button:has-text("পরিবর্তন করুন")');
   await p.waitForURL('**/ledger/sodosso/members/**');
   await p.waitForSelector('text=সম্পূর্ণ ইতিহাস');
-  assert(await p.locator('text=M-00002').count() >= 1, 'same permanent ID after promotion');
+  assert(await p.locator('text=/M-0\\d{4}/').count() === 0, 'no member ID shown on the member page');
+  const promoted = (await (await p.request.get(base + '/api/ledgers/sodosso/members?q=M-00002')).json()).items;
+  assert(promoted.length === 1 && promoted[0].name === 'হাসানুল বান্না', 'same person (same permanent ID) after promotion');
   assert(await p.locator('ol >> text=সাথী').count() >= 1 && await p.locator('ol >> text=সদস্য').count() >= 1, 'history shows সাথী and সদস্য periods');
   await p.screenshot({ path: S + 'member-history.png', fullPage: true });
 

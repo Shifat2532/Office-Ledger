@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCheck, ListChecks, Plus, Users } from "lucide-react";
+import { CheckCheck, ListChecks, MessageSquare, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -83,6 +83,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState<string | null>(null); // name of a new programme being typed
   const [addBusy, setAddBusy] = useState(false);
+  // On a phone the মন্তব্য box opens only when asked for (or when it has text).
+  const [noteOpen, setNoteOpen] = useState<Set<string>>(() => new Set());
 
   // Next month, the current one and the 24 before it.
   const months = useMemo(() => {
@@ -348,16 +350,21 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                             {unitName.get(r.unitId)}
                           </div>
                         )}
-                        <div className={cn("grid gap-2 border-b border-slate-100 px-3 py-2", marking && "md:grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] md:items-center md:gap-3")}>
-                          <span className="min-w-0">
-                            <span className="mr-1 text-sm text-slate-400">{toBnDigits(serial)}.</span>
+                        <div
+                          className={cn(
+                            "grid gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5",
+                            marking && "grid-cols-[minmax(0,1fr)_auto_auto] items-center md:grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] md:gap-3 md:py-2",
+                          )}
+                        >
+                          <span className="min-w-0 text-sm md:text-base">
+                            <span className="mr-1 text-slate-400">{toBnDigits(serial)}.</span>
                             <span className="font-medium text-slate-900" data-testid="take-name">
                               {r.name}
                             </span>
                           </span>
                           {marking && (
                           <>
-                          <span className="flex gap-1.5" role="radiogroup" aria-label={`${r.name}: উপস্থিতি`}>
+                          <span className="order-4 col-span-3 flex gap-1.5 md:order-none md:col-span-1" role="radiogroup" aria-label={`${r.name}: উপস্থিতি`}>
                             {MARKS.map((m) => (
                               <button
                                 key={m.key}
@@ -366,14 +373,14 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                                 aria-checked={e.mark === m.key}
                                 disabled={readOnly}
                                 onClick={() => set(r.memberId, { mark: e.mark === m.key ? null : m.key })}
-                                className={cn("h-10 flex-1 rounded-lg border px-3 text-sm font-medium disabled:opacity-60 md:flex-none", e.mark === m.key ? m.on : m.off)}
+                                className={cn("h-10 flex-1 rounded-lg border px-2 text-sm font-medium disabled:opacity-60 md:flex-none md:px-3", e.mark === m.key ? m.on : m.off)}
                                 data-testid={`mark-${m.key}`}
                               >
                                 {m.label}
                               </button>
                             ))}
                           </span>
-                          <label className={cn("flex items-center gap-2 text-sm", e.mark !== "PRESENT" && "text-slate-400")}>
+                          <label className={cn("flex items-center gap-1.5 text-sm", e.mark !== "PRESENT" && "text-slate-400")}>
                             <input
                               type="checkbox"
                               className="size-5 accent-amber-500"
@@ -385,7 +392,28 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                             />
                             <span>লেট</span>
                           </label>
+                          <button
+                            type="button"
+                            className={cn(
+                              "flex size-8 items-center justify-center rounded-lg border text-slate-500 md:hidden",
+                              noteOpen.has(r.memberId) || e.note ? "border-brand-300 bg-brand-50 text-brand-700" : "border-slate-200",
+                            )}
+                            onClick={() =>
+                              setNoteOpen((o) => {
+                                const n = new Set(o);
+                                if (n.has(r.memberId)) n.delete(r.memberId);
+                                else n.add(r.memberId);
+                                return n;
+                              })
+                            }
+                            aria-label={`${r.name}: মন্তব্য লিখুন`}
+                            aria-expanded={noteOpen.has(r.memberId) || !!e.note}
+                            data-testid="note-toggle"
+                          >
+                            <MessageSquare className="size-4" />
+                          </button>
                           <Input
+                            className={cn("order-5 col-span-3 h-9 md:order-none md:col-span-1 md:block", !(noteOpen.has(r.memberId) || e.note) && "hidden")}
                             value={e.note}
                             maxLength={200}
                             disabled={readOnly || !e.mark}
@@ -430,13 +458,13 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                 </Card>
               </div>
 
-              <div className="sticky bottom-0 z-30 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-sm text-slate-600" data-testid="take-summary">
+              <div className="sticky bottom-0 z-30 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-2 sm:py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+                <div className="flex items-center justify-between gap-2 sm:gap-3">
+                  <span className="min-w-0 text-xs text-slate-600 sm:text-sm" data-testid="take-summary">
                     উপস্থিত {toBnDigits(counts.present)} (লেট {toBnDigits(counts.late)}) · ছুটি {toBnDigits(counts.leave)} · অনুপস্থিত {toBnDigits(counts.absent)} · বাকি {toBnDigits(counts.none)}
                     {dirty && <span className="ml-2 font-medium text-amber-700">· সংরক্ষণ করা হয়নি</span>}
                   </span>
-                  <Button onClick={() => void save()} disabled={readOnly || !dirty} loading={saving} data-testid="take-save">
+                  <Button className="shrink-0" onClick={() => void save()} disabled={readOnly || !dirty} loading={saving} data-testid="take-save">
                     সংরক্ষণ করুন
                   </Button>
                 </div>

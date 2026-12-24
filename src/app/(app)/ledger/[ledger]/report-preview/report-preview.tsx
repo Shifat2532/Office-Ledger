@@ -18,8 +18,8 @@ export function ReportPreview({ ledger }: { ledger: LedgerKey }) {
   const [loaded, setLoaded] = useState(false);
   const back =
     kind === "monthly"
-      ? `${ledgerPath(ledger)}/monthly?year=${q.get("year") ?? ""}&month=${q.get("month") ?? ""}${q.get("programmeId") ? `&programme=${q.get("programmeId")}` : ""}${q.get("unitId") ? `&unit=${q.get("unitId")}` : ""}${q.get("group") ? `&group=${q.get("group")}` : ""}`
-      : `${ledgerPath(ledger)}/multi-month?months=${q.get("months") ?? ""}${q.get("programmeId") ? `&programme=${q.get("programmeId")}` : ""}${q.get("unitId") ? `&unit=${q.get("unitId")}` : ""}${q.get("group") ? `&group=${q.get("group")}` : ""}`;
+      ? `${ledgerPath(ledger)}/report?months=${q.get("year") ?? ""}-${(q.get("month") ?? "").padStart(2, "0")}${q.get("programmeId") ? `&programme=${q.get("programmeId")}` : ""}${q.get("unitId") ? `&unit=${q.get("unitId")}` : ""}${q.get("group") ? `&group=${q.get("group")}` : ""}`
+      : `${ledgerPath(ledger)}/report?months=${q.get("months") ?? ""}${q.get("programmeId") ? `&programme=${q.get("programmeId")}` : ""}${q.get("unitId") ? `&unit=${q.get("unitId")}` : ""}${q.get("group") ? `&group=${q.get("group")}` : ""}`;
   const btn = "inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium";
 
   return (
@@ -47,7 +47,7 @@ export function ReportPreview({ ledger }: { ledger: LedgerKey }) {
         </div>
       </div>
       <p className="text-sm text-slate-500">
-        {LEDGER_LABEL[ledger]} — {kind === "monthly" ? "মাসিক" : "একাধিক মাসের"} রিপোর্টের প্রিভিউ (A4 Portrait)। PDF-এ ও “প্রিন্ট / PDF হিসেবে সেভ”-এ হুবহু এই বিন্যাস থাকবে; প্রতি পৃষ্ঠার নিচে পৃষ্ঠা নম্বর যুক্ত হবে। প্রিন্ট বোতাম নতুন ট্যাবে আপনার ব্রাউজারের প্রিন্ট উইন্ডো খোলে।
+        {LEDGER_LABEL[ledger]} — {kind === "monthly" ? "মাসিক" : "একাধিক মাসের"} রিপোর্টের প্রিভিউ (A4; ১২টির বেশি প্রোগ্রাম হলে আড়াআড়ি)। PDF-এ ও “প্রিন্ট / PDF হিসেবে সেভ”-এ হুবহু এই বিন্যাস থাকবে; প্রতি পৃষ্ঠার নিচে পৃষ্ঠা নম্বর যুক্ত হবে। প্রিন্ট বোতাম নতুন ট্যাবে আপনার ব্রাউজারের প্রিন্ট উইন্ডো খোলে।
       </p>
       <div className="relative overflow-auto rounded-xl border border-slate-300 bg-slate-200 p-2 sm:p-4">
         {!loaded && (

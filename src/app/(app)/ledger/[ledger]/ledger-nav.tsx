@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CalendarCheck, ChevronRight, FileSpreadsheet, FileStack, FileText, History, ListChecks, MoreVertical, Users } from "lucide-react";
+import { CalendarCheck, ChevronRight, FileSpreadsheet, FileText, History, ListChecks, MoreVertical, Users } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LEDGER_LABEL, LEDGER_SLUG, LEDGER_TITLE, type LedgerKey } from "@/lib/org-levels";
 
@@ -23,8 +23,7 @@ export function LedgerNav({ ledger }: { ledger: LedgerKey }) {
     { href: `${base}/sessions`, label: "আগের উপস্থিতি", icon: History },
     { href: `${base}/members`, label: `${label} তালিকা (যোগ / সম্পাদনা)`, icon: Users },
     { href: `${base}/programmes`, label: "প্রোগ্রাম তালিকা", icon: ListChecks },
-    { href: `${base}/monthly`, label: "মাসিক রিপোর্ট", icon: FileText },
-    { href: `${base}/multi-month`, label: "একাধিক মাসের রিপোর্ট", icon: FileStack },
+    { href: `${base}/report`, label: "রিপোর্ট", icon: FileText },
     { href: `${base}/import`, label: "Excel Import", icon: FileSpreadsheet },
   ];
   const isOn = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));

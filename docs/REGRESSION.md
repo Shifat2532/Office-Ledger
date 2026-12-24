@@ -365,3 +365,27 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
 | `e2e/foundation.e2e.cjs` | ✅ 34. New: five ledgers in order, total workforce, a count per ledger, ledger buttons, and nothing else on the dashboard |
 | Neon SQL rehearsal | ✅ on a separate cluster at the render-test2 state (fingerprint `fa457ec4…`, with e2e data loaded). A wrong fingerprint rolls everything back. The real run makes the fingerprint equal to a fresh install (`128bb583…`) with data unchanged. A second run stops. `prisma migrate status` is up to date, and `ledger_app` can use the new values |
 | Full regression | ✅ lint and `tsc` clean. E2E: foundation 34, ledger 30, programmes 22, attendance 28, reports 33, print 30, order 24, responsive 105/105 (no warnings), security 26, take 42. No page errors |
+
+## Denser attendance page, three-column Excel, no member IDs, one রিপোর্ট page, signs in reports
+
+- **Attendance page on a phone:** each person takes two lines.
+  - The first line has the name, লেট and a মন্তব্য icon; the second has উপস্থিত / ছুটি / অনুপস্থিত, still 40 px tall.
+  - The মন্তব্য box opens from the icon, or shows by itself when the person already has a মন্তব্য.
+  - The save bar is one line.
+  - About 7–8 people fit on a 390 × 844 screen, up from 4–5. On a computer the মন্তব্য box stays on the right, as before.
+- **Excel:** the template and the export have only নাম, সাংগঠনিক ইউনিট and যোগদানের তারিখ. The unit sheet has only the unit names.
+  - Import only adds people. Rows matching existing people are flagged as duplicates.
+  - Files from older versions, with আইডি and the other columns, are still read.
+- **Member ID:** not shown anywhere in the app or in the Excel report.
+  - Removed from the list, the member page, the order editor, the attendance sheet, the import preview, duplicate warnings and the report's Excel sheet.
+  - The ID still exists in the database, and searching by it still works.
+- **Units page:** only the per-ledger units, in five tabs. The older শাখা/থানা/ওয়ার্ড section is removed from the page; its units and their people are kept unchanged.
+- **One "রিপোর্ট" page** replaces মাসিক and একাধিক মাসের রিপোর্ট in the ⋮ menu.
+  - One selected month gives the monthly report; several months, up to 12, give the combined report.
+  - Old `/monthly` and `/multi-month` links redirect to it.
+- **Landscape:** reports with more than 12 programme columns are printed on A4 landscape (PDF, preview and print). Tables then hold up to 20 programme columns, and the last table, with the totals, up to 13.
+  - Measured: 300 × 20 → 23 pages (estimated 27); 100 × 40 → 12 (16); 300 × 101 → 68 (79). Smaller reports stay portrait.
+- **Signs instead of letters** in the app, preview, PDF, print and Excel: ✓ উপস্থিত (green), ✓• লেট (green tick, amber dot), ◐ ছুটি (blue), ⊖ অনুপস্থিত (red).
+  - In the PDF and print they are drawn with CSS, so no font is needed. In the app they are SVG with a Bangla name for screen readers. In Excel they are text characters coloured by conditional formatting.
+  - The session attendance sheet's "P" button now reads "উপস্থিত".
+- No database change.

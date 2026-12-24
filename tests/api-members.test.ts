@@ -61,7 +61,7 @@ describe("member & Excel HTTP endpoints", () => {
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await t.arrayBuffer()) as unknown as ExcelJS.Buffer);
-    wb.getWorksheet("জনশক্তি")!.addRow([null, "আপলোড সাথী", "উত্তর থানা / ওয়ার্ড ২", null, null, null, "2026-02-01"]);
+    wb.getWorksheet("জনশক্তি")!.addRow(["আপলোড সাথী", "উত্তর থানা / ওয়ার্ড ২", "2026-02-01"]);
     const file = new File([new Uint8Array(await wb.xlsx.writeBuffer())], "upload.xlsx");
     const form = new FormData();
     form.set("file", file);
@@ -82,7 +82,7 @@ describe("member & Excel HTTP endpoints", () => {
     const ex = await exportGET(get("/api/ledgers/sathi/export", cookie), withParams({ ledger: "sathi" }));
     const wb2 = new ExcelJS.Workbook();
     await wb2.xlsx.load((await ex.arrayBuffer()) as unknown as ExcelJS.Buffer);
-    expect(wb2.getWorksheet("জনশক্তি")!.getRow(2).getCell(2).value).toBe("আপলোড সাথী");
+    expect(wb2.getWorksheet("জনশক্তি")!.getRow(2).getCell(1).value).toBe("আপলোড সাথী");
     expect(a).toBeTruthy();
   });
 });

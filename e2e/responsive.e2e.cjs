@@ -184,9 +184,10 @@ async function runViewport(browser, vp, seed) {
     const box = await nav.boundingBox();
     need(box.x >= 0 && box.x + box.width <= vp.width + 1, `ledger menu off-screen (${Math.round(box.x)}..${Math.round(box.x + box.width)})`);
     cur.info.ledgerMenuItems = await nav.locator('a').count();
-    const last = nav.locator('a', { hasText: 'একাধিক মাসের রিপোর্ট' });
+    const last = nav.locator('a', { hasText: 'Excel Import' });
     need(await inViewport(last), 'ledger menu item not visible');
-    await Promise.all([p.waitForURL('**/multi-month**'), last.click()]);
+    need((await nav.locator('a', { hasText: 'রিপোর্ট' }).count()) === 1, 'one রিপোর্ট item in the menu');
+    await Promise.all([p.waitForURL('**/import**'), last.click()]);
     need((await nav.count()) === 0, 'ledger menu did not close after navigation');
   });
 

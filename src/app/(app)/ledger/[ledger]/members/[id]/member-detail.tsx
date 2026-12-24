@@ -73,9 +73,6 @@ export function MemberDetail({ ledger, id, scopeLevel }: { ledger: LedgerKey; id
               <StatusBadge status={m.status} />
               <Badge tone="slate">{LEDGER_LABEL[m.ledgerType]}</Badge>
             </div>
-            <p className="mt-1 text-sm text-slate-500">
-              স্থায়ী আইডি: <span className="font-mono font-medium text-slate-800">{h.person.code}</span>
-            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {m.status === "ACTIVE" ? (

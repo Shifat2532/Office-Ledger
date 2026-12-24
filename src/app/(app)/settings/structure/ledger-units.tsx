@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
 import { LEDGER_TITLE as LEDGER_LABEL, LEDGER_TYPES, type LedgerKey } from "@/lib/org-levels";
 import { Button, Card, Spinner } from "@/components/ui";
-import { RemoveDialog, RenameDialog, RestoreDialog, StructureManager, type Impact, type Unit } from "./structure-manager";
+import { RemoveDialog, RenameDialog, RestoreDialog, type Impact, type Unit } from "./structure-manager";
 
 type Ledger = LedgerKey;
 const LEDGERS: Ledger[] = [...LEDGER_TYPES];
@@ -42,7 +42,6 @@ export function LedgerUnitsManager() {
   const of = useCallback((l: Ledger, archived: boolean) => (units ?? []).filter((u) => u.ledgerType === l && !!u.archivedAt === archived), [units]);
   const active = useMemo(() => of(ledger, false), [of, ledger]);
   const archived = useMemo(() => of(ledger, true), [of, ledger]);
-  const hasLegacy = (units ?? []).some((u) => u.parentId !== null && !u.ledgerType);
 
   const add = async () => {
     const list = names
@@ -89,10 +88,10 @@ export function LedgerUnitsManager() {
     <div className="mx-auto max-w-3xl space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">ইউনিট</h1>
-        <p className="text-sm text-slate-600">প্রতিটি খাতার (সদস্য, সাথী, কর্মী) ইউনিট আলাদা। এখানে ইউনিটের নাম যোগ, পরিবর্তন, ক্রম ঠিক বা আর্কাইভ করুন।</p>
+        <p className="text-sm text-slate-600">প্রতিটি লেজারের ইউনিট আলাদা। এখানে ইউনিটের নাম যোগ, পরিবর্তন, ক্রম ঠিক বা আর্কাইভ করুন।</p>
       </div>
 
-      <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="খাতা">
+      <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="লেজার">
         {LEDGERS.map((l) => (
           <button
             key={l}
@@ -113,7 +112,7 @@ export function LedgerUnitsManager() {
         ) : active.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-slate-500">
             <Users className="size-8 text-slate-300" />
-            {LEDGER_LABEL[ledger]} খাতায় এখনো কোনো ইউনিট নেই। নিচে নাম লিখে যোগ করুন।
+            {LEDGER_LABEL[ledger]} লেজারে এখনো কোনো ইউনিট নেই। নিচে নাম লিখে যোগ করুন।
           </div>
         ) : (
           <ol className="divide-y divide-slate-100" data-testid="unit-list">
@@ -146,7 +145,7 @@ export function LedgerUnitsManager() {
 
       <Card className="space-y-2 p-4">
         <label htmlFor="unit-names" className="text-sm font-medium text-slate-700">
-          {LEDGER_LABEL[ledger]} খাতায় নতুন ইউনিট
+          {LEDGER_LABEL[ledger]} লেজারে নতুন ইউনিট
         </label>
         <textarea
           id="unit-names"
@@ -181,12 +180,6 @@ export function LedgerUnitsManager() {
               ))}
             </Card>
           )}
-        </div>
-      )}
-
-      {hasLegacy && (
-        <div className="border-t border-slate-200 pt-4">
-          <StructureManager legacyOnly />
         </div>
       )}
 

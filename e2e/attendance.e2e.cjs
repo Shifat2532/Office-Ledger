@@ -80,7 +80,7 @@ const N = 480;
   await p.waitForFunction(() => document.querySelector('[data-label="উপস্থিত (লেটসহ)"]').textContent === '২');
   assert((await card('লেট')) === '১' && (await card('ছুটি')) === '১' && (await card('ছুটি ছাড়া অনুপস্থিত')) === '১', 'late counted inside present and separately');
   // one status per person: switching replaces
-  await rows.nth(1).locator('button:text-is("P")').click();
+  await rows.nth(1).locator('button:text-is("উপস্থিত")').click();
   await p.waitForSelector('text=সংরক্ষিত');
   assert((await rows.nth(1).getAttribute('data-status')) === 'PRESENT' && (await card('লেট')) === '০', 'changing status replaces the previous one');
   await p.screenshot({ path: S + 'p4-sheet.png' });
@@ -131,7 +131,7 @@ const N = 480;
   const X = 5, Yr = 6;
   await rows.nth(X).locator('button:text-is("লেট")').click(); // admin A
   await p.waitForSelector('text=সংরক্ষিত');
-  await rowsB.nth(X).locator('button:text-is("P")').click(); // admin B with a stale view
+  await rowsB.nth(X).locator('button:text-is("উপস্থিত")').click(); // admin B with a stale view
   await rowsB.nth(Yr).locator('button:text-is("লেট")').click(); // independent cell
   await pb.waitForSelector('text=অন্য কেউ এইমাত্র পরিবর্তন করেছেন');
   await pb.waitForSelector('text=সংরক্ষিত');
@@ -151,7 +151,7 @@ const N = 480;
 
   // ---- monthly matrix
   await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
-  assert((await p.inputValue('select[aria-label="মাস"]')) === String(M), 'monthly view defaults to current month');
+  assert(/\/ledger\/sathi\/report/.test(p.url()) && (await p.locator('[aria-label="মাস নির্বাচন"] button[aria-pressed=true]').count()) === 1, 'old monthly link opens রিপোর্ট with the current month');
   assert(await p.locator('th a:has-text("সাথী বৈঠক")').count() === 1 && await p.locator('th a:has-text("কুরআন ক্লাস")').count() === 1, 'matrix columns = sessions');
   const totals = await p.locator('[data-testid=session-total]').allTextContents();
   log('মোট উপস্থিতি per session:', totals.join(' | '));
