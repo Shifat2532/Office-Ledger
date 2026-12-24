@@ -49,6 +49,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.fill('#unit-names', 'ইউনিট ১\nইউনিট ২\nইউনিট ৩');
   await p.click('[data-testid=add-units]');
   await p.waitForSelector('text=৩টি ইউনিট যুক্ত হয়েছে');
+  await p.waitForFunction(() => document.querySelectorAll('[data-testid=unit-name]').length === 3); // the list reloads after the toast
   const sathiUnits = await p.locator('[data-testid=unit-name]').allTextContents();
   assert(JSON.stringify(sathiUnits) === JSON.stringify(['ইউনিট ১', 'ইউনিট ২', 'ইউনিট ৩']), 'সাথী: 3 units (same names as সদস্য allowed)');
   await p.fill('#unit-names', 'ইউনিট ১');

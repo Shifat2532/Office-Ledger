@@ -12,7 +12,7 @@ import { ledgerApi } from "@/components/ledger/shared";
 import { PeriodSelector, type ProgrammeOption } from "@/components/ledger/period-selector";
 import { Legend, SummaryCards } from "@/components/ledger/attendance-ui";
 import { GroupSelect, ReportMatrix, UnitFilterSelect, type GroupLevel, type MatrixData } from "@/components/ledger/report-matrix";
-import { NotesEditor, ReportActions } from "@/components/ledger/report-extras";
+import { NotesView, ReportActions, type NoteMonth } from "@/components/ledger/report-extras";
 
 type Periods = { current: { year: number; month: number }; years: number[] };
 
@@ -22,7 +22,7 @@ export function MonthlyView({ ledger }: { ledger: LedgerKey }) {
   const sp = useSearchParams();
   const [periods, setPeriods] = useState<Periods | null>(null);
   const [programmes, setProgrammes] = useState<ProgrammeOption[]>([]);
-  const [data, setData] = useState<MatrixData | null>(null);
+  const [data, setData] = useState<(MatrixData & { notes: NoteMonth[] }) | null>(null);
   const label = LEDGER_LABEL[ledger];
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export function MonthlyView({ ledger }: { ledger: LedgerKey }) {
   useEffect(() => {
     if (!year || !month) return;
     setData(null);
-    api<MatrixData>(`${ledgerApi(ledger)}/reports/monthly?${query}`)
+    api<MatrixData & { notes: NoteMonth[] }>(`${ledgerApi(ledger)}/reports/monthly?${query}`)
       .then(setData)
       .catch((e) => toast.error(e instanceof ApiError ? e.message : "লোড করা যায়নি"));
   }, [ledger, query, year, month]);
@@ -98,7 +98,7 @@ export function MonthlyView({ ledger }: { ledger: LedgerKey }) {
         <>
           {data.locked && (
             <Alert tone="amber">
-              <Lock className="mr-1 inline size-4" /> {BN_MONTHS[month - 1]} {toBnDigits(year)} লক করা মাস — উপস্থিতি পরিবর্তন করা যায় না; রিপোর্ট ও কর্মসূচি/পরামর্শ/সিদ্ধান্ত লেখা যাবে।
+              <Lock className="mr-1 inline size-4" /> {BN_MONTHS[month - 1]} {toBnDigits(year)} লক করা মাস — উপস্থিতি ও কর্মসূচি/পরামর্শ/সিদ্ধান্ত শুধু দেখা যায়, পরিবর্তন করা যায় না।
             </Alert>
           )}
           <SummaryCards c={data.summary} totalLabel="মোট প্রযোজ্য উপস্থিতি-ঘর" />
@@ -107,11 +107,9 @@ export function MonthlyView({ ledger }: { ledger: LedgerKey }) {
           </p>
           <Legend />
           <ReportMatrix ledger={ledger} data={data} groupLevel={group} />
+          <NotesView ledger={ledger} notes={data.notes} multi={false} />
         </>
       )}
-      {/* Notes depend only on the month, not on the list type or unit filter: keep the editor
-          mounted while the report reloads so text being typed is never lost. */}
-      {year > 0 && month > 0 && <NotesEditor ledger={ledger} year={year} month={month} />}
     </div>
   );
 }

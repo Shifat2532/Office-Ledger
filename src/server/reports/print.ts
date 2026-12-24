@@ -31,7 +31,7 @@ html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 const TOOLBAR = `<div class="print-toolbar" role="region" aria-label="প্রিন্ট">
 <button type="button" id="print-btn">প্রিন্ট / PDF হিসেবে সেভ</button>
-<p>প্রিন্ট উইন্ডোতে গন্তব্য (Destination) <b>"Save as PDF"</b> বাছাই করুন, বিন্যাস <b>Landscape</b>, কাগজ <b>A4</b>; "Headers and footers" বন্ধ ও "Background graphics" চালু রাখুন।</p>
+<p>প্রিন্ট উইন্ডোতে গন্তব্য (Destination) <b>"Save as PDF"</b> বাছাই করুন, বিন্যাস <b>Portrait</b>, কাগজ <b>A4</b>; "Headers and footers" বন্ধ ও "Background graphics" চালু রাখুন।</p>
 </div>`;
 
 /** Turns the report document into the browser print view (content untouched). */

@@ -78,7 +78,7 @@ export async function htmlToPdf(html: string): Promise<Buffer> {
       await page.emulateMedia({ media: "print" });
       const pdf = await page.pdf({
         format: "A4",
-        landscape: true,
+        landscape: false,
         printBackground: true,
         preferCSSPageSize: true,
         displayHeaderFooter: true,

@@ -7,7 +7,7 @@ import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEVEL_LABEL, LEVEL_LABEL_POSSESSIVE, type OrgLevelKey } from "@/lib/org-levels";
 
 /*
- * Printable report (A4 landscape) modelled on the paper "কার্য বিবরণী":
+ * Printable report (A4 portrait) modelled on the paper "কার্য বিবরণী":
  * title, branch / month / total lines, a table grouped by unit with a group
  * cell "নাম (n)", programme columns with a "প্রোগ্রামের তারিখঃ" and
  * "মোট উপস্থিতিঃ" row, and কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ.
@@ -36,6 +36,9 @@ export const esc = (s: unknown) =>
 export const CELL_TEXT: Record<string, string> = { PRESENT: "P", LATE: "লে", LEAVE: "ছু", ABSENT: "অ", U: "·", F: "", NA: "—" };
 const CELL_CLASS: Record<string, string> = { PRESENT: "p", LATE: "l", LEAVE: "v", ABSENT: "a", U: "u", F: "f", NA: "na" };
 const cellKey = (c: Cell) => (c === null ? "NA" : c);
+
+/** Per-person totals after the programme columns ("মোট প্রোগ্রাম" = programmes that applied to the person). */
+export const TOTAL_HEADS = ["মোট প্রোগ্রাম", "উপস্থিত", "লেট", "ছুটি", "অনুপস্থিত"];
 
 export type GroupLevel = OrgLevelKey | "" | "ALL";
 
@@ -76,17 +79,40 @@ const KIND_TITLE: Record<keyof NotesByKind, string> = { KORMOSUCHI: "কর্�
 
 function notesHtml(notes: { year: number; month: number; notes: NotesByKind }[], multi: boolean) {
   const blocks = (["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const).map((k) => {
-    const items = notes.flatMap((n) => n.notes[k].map((x) => ({ ...x, label: multi ? `${BN_MONTHS[n.month - 1]}: ` : "" })));
+    // A programme's own note names its date + programme; an older month-wide note names its month (multi-month only).
+    const items = notes.flatMap((n) => n.notes[k].map((x) => ({ ...x, label: x.source ? `${x.source}ঃ ` : multi ? `${BN_MONTHS[n.month - 1]}: ` : "" })));
     const list = items.length
-      ? items.map((x, i) => `<li><span class="num">${toBnDigits(i + 1)}।</span> ${multi ? `<b>${esc(x.label)}</b>` : ""}${esc(x.content)}</li>`).join("")
+      ? items.map((x, i) => `<li><span class="num">${toBnDigits(i + 1)}।</span> ${x.label ? `<b>${esc(x.label)}</b>` : ""}${esc(x.content)}</li>`).join("")
       : `<li class="empty">—</li>`;
     return `<section class="note"><h3>${KIND_TITLE[k]}</h3><ol>${list}</ol></section>`;
   });
   return blocks.join("");
 }
 
-/** Columns per printed table; wider reports are split into consecutive tables. */
-export const COLS_PER_TABLE = 14;
+/**
+ * Programme columns per printed table on A4 portrait; wider reports are split into
+ * consecutive tables. The last table also carries the totals and মন্তব্য, so it
+ * holds fewer programme columns.
+ */
+export const COLS_PER_TABLE = 12;
+export const COLS_IN_LAST_TABLE = 5;
+
+/** Splits n programme columns into tables (sizes ≤ COLS_PER_TABLE, the last ≤ COLS_IN_LAST_TABLE). */
+export function columnChunks(n: number): number[][] {
+  if (n <= COLS_IN_LAST_TABLE) return [Array.from({ length: n }, (_, i) => i)];
+  const k = 1 + Math.ceil((n - COLS_IN_LAST_TABLE) / COLS_PER_TABLE);
+  const last = Math.max(Math.min(COLS_IN_LAST_TABLE, Math.ceil(n / k)), n - (k - 1) * COLS_PER_TABLE);
+  const rest = n - last;
+  const sizes = Array.from({ length: k - 1 }, (_, i) => Math.floor(rest / (k - 1)) + (i < rest % (k - 1) ? 1 : 0));
+  sizes.push(last);
+  const out: number[][] = [];
+  let at = 0;
+  for (const size of sizes) {
+    out.push(Array.from({ length: size }, (_, i) => at + i));
+    at += size;
+  }
+  return out;
+}
 
 export function renderReportHtml(
   m: Matrix,
@@ -98,10 +124,7 @@ export function renderReportHtml(
   const groups = groupRows(m, opts.groupLevel);
   const groupHeader = opts.groupLevel === "ALL" ? "" : opts.groupLevel ? LEVEL_LABEL[opts.groupLevel] : "ইউনিট";
   const hasGroupCol = opts.groupLevel !== "ALL";
-  const sideNotes = !multi && m.sessions.length <= 6;
-  const chunks: number[][] = [];
-  const idx = m.sessions.map((_, i) => i);
-  for (let i = 0; i < Math.max(1, idx.length); i += COLS_PER_TABLE) chunks.push(idx.slice(i, i + COLS_PER_TABLE));
+  const chunks = columnChunks(m.sessions.length);
 
   const table = (cols: number[], isLast: boolean) => {
     const sessionCols = cols.map((i) => m.sessions[i]!);
@@ -117,7 +140,8 @@ export function renderReportHtml(
         j += n;
       }
     }
-    const totalsHead = isLast ? `<th rowspan="${multi ? 2 : 1}" class="tot">উপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">লেট</th><th rowspan="${multi ? 2 : 1}" class="tot">ছুটি</th><th rowspan="${multi ? 2 : 1}" class="tot">অনুপস্থিত</th><th rowspan="${multi ? 2 : 1}" class="tot">বাকি</th><th rowspan="${multi ? 2 : 1}" class="cmt">মন্তব্য</th>` : "";
+    const rs = multi ? 2 : 1;
+    const totalsHead = isLast ? TOTAL_HEADS.map((h) => `<th rowspan="${rs}" class="tot">${h}</th>`).join("") + `<th rowspan="${rs}" class="cmt">মন্তব্য</th>` : "";
     const lead = `${hasGroupCol ? `<th rowspan="${multi ? 2 : 1}" class="grp">${esc(groupHeader)}</th>` : ""}<th rowspan="${multi ? 2 : 1}" class="name">${esc(ledger)}দের নাম</th>`;
     const head =
       (multi ? `<tr>${lead}${monthCells.join("")}${totalsHead}</tr><tr>` : `<tr>${lead}`) +
@@ -125,7 +149,7 @@ export function renderReportHtml(
       (multi ? "" : totalsHead) +
       `</tr>`;
     const span = hasGroupCol ? 2 : 1;
-    const totPad = isLast ? `<td colspan="6" class="blank"></td>` : "";
+    const totPad = isLast ? `<td colspan="${TOTAL_HEADS.length + 1}" class="blank"></td>` : "";
     const dateRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">প্রোগ্রামের তারিখঃ</td>${sessionCols.map((s) => `<td class="c">${dm(s.heldOn)}</td>`).join("")}${totPad}</tr>`;
     const totalRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">মোট উপস্থিতিঃ</td>${cols
       .map((i) => (m.sessions[i]!.future ? `<td class="c">—</td>` : `<td class="c"><b>${toBnDigits(m.sessionTotals[i]!.present)}</b>/${toBnDigits(m.sessionTotals[i]!.total)}</td>`))
@@ -142,7 +166,7 @@ export function renderReportHtml(
               return `<td class="c ${CELL_CLASS[key]}">${CELL_TEXT[key]}</td>`;
             });
             const tots = isLast
-              ? `<td class="c b">${toBnDigits(r.totals.present)}/${toBnDigits(r.totals.total)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="c">${toBnDigits(r.totals.unmarked)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
+              ? `<td class="c">${toBnDigits(r.totals.total)}</td><td class="c b">${toBnDigits(r.totals.present)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
               : "";
             return `<tr>${grp}<td class="name"><span class="sn">${toBnDigits(serial)}.</span> ${esc(r.name)}</td>${cells.join("")}${tots}</tr>`;
           })
@@ -160,7 +184,7 @@ export function renderReportHtml(
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(ledger)} কার্য বিবরণী</title>
 <style>
 ${fonts()}
-@page { size: A4 landscape; margin: 10mm 9mm 12mm; }
+@page { size: A4 portrait; margin: 10mm 9mm 12mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; font-family: "Times New Roman", "Liberation Serif", Tinos, "Kalpurush", serif; color: #111; font-size: 9.5pt; line-height: 1.35; }
 body { padding: 6mm; background: #fff; }
@@ -169,16 +193,13 @@ h1 { text-align: center; font-size: 17pt; margin: 0 0 6px; font-weight: 700; }
 .meta { margin: 0 0 8px 1.2cm; font-size: 11pt; }
 .meta p { margin: 1px 0; }
 .filters { margin: 0 0 6px 1.2cm; font-size: 9pt; color: #444; }
-.layout { display: flex; gap: 12px; align-items: flex-start; }
-.layout > .tables { flex: 1; min-width: 0; }
-.side { width: 175px; flex: none; padding-top: 40px; }
-.side h3 { white-space: nowrap; }
 table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-break-inside: auto; }
 .grid th, .grid td { border: 0.6pt solid #333; padding: 2px 4px; vertical-align: middle; }
 .grid thead { display: table-header-group; }
 /* rows are single-line; no per-row break rules (costly on thousands of rows) */
 .grid th { font-weight: 600; font-size: 8.5pt; text-align: center; }
 .grid th.prog { min-width: 36px; max-width: 70px; }
+.grid th.tot { font-size: 8pt; min-width: 34px; max-width: 52px; }
 .grid th.month { background: #f1f5f9; }
 .grid .sub { font-weight: 400; font-size: 7pt; color: #555; }
 .grid td.name { white-space: nowrap; }
@@ -214,7 +235,7 @@ table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-br
 <p>মোট ${esc(ledger)} সংখ্যাঃ ${toBnDigits(s.workforce)} জন</p>
 </div>
 ${filters ? `<div class="filters">${filters}</div>` : ""}
-<div class="layout"><div class="tables">${chunks.map((c, i) => table(c, i === chunks.length - 1)).join("")}</div>${sideNotes ? `<aside class="side">${notesHtml(notes, false)}</aside>` : ""}</div>
+<div class="tables">${chunks.map((c, i) => table(c, i === chunks.length - 1)).join("")}</div>
 <div class="summary">
 <span>মোট প্রোগ্রাম: <b>${toBnDigits(s.sessions)}</b></span>
 <span>উপস্থিত (লেটসহ): <b>${toBnDigits(s.present)}</b></span>
@@ -226,7 +247,7 @@ ${filters ? `<div class="filters">${filters}</div>` : ""}
 <span>প্রযোজ্য নয়: <b>${toBnDigits(s.notApplicable)}</b></span>
 </div>
 <div class="legend"><b>সংকেত:</b> <span>P = উপস্থিত</span><span>লে = দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য)</span><span>ছু = ছুটিতে</span><span>অ = ছুটি ছাড়া অনুপস্থিত</span><span>· = এখনো নেওয়া হয়নি</span><span>— = প্রযোজ্য নয় (যোগদানের আগে/অন্য ইউনিটে)</span></div>
-${sideNotes ? "" : `<div class="notes-below">${notesHtml(notes, multi)}</div>`}
+<div class="notes-below">${notesHtml(notes, multi)}</div>
 <div class="foot">প্রস্তুত: ${esc(stamp)} · অফিস লেজার</div>
 </body></html>`;
 }

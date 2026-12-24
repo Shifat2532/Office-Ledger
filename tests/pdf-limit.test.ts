@@ -20,9 +20,11 @@ const fake = (rows: number, sessions: number) => ({ rows: Array.from({ length: r
 
 describe("PDF size guard", () => {
   it("estimates pages from rows and column chunks (calibrated on perf data)", () => {
-    expect(estimatePdfPages(fake(4362, 8))).toBe(157); // measured: 151 pages
-    expect(estimatePdfPages(fake(1000, 101))).toBe(8 * 36 + 1); // measured: 289 pages
-    expect(estimatePdfPages(fake(4700, 101))).toBe(8 * 168 + 1); // ~1,345 pages → refused by default
+    // A4 portrait, measured: 200 × 4 → 6 pages, 500 × 8 → 25, 300 × 101 → 63.
+    expect(estimatePdfPages(fake(200, 4))).toBe(7);
+    expect(estimatePdfPages(fake(500, 8))).toBe(2 * 14 + 1);
+    expect(estimatePdfPages(fake(300, 101))).toBe(9 * 9 + 1);
+    expect(estimatePdfPages(fake(4700, 101))).toBe(9 * 131 + 1); // ~1,180 pages → refused by default
     expect(estimatePdfPages(fake(0, 0))).toBe(2);
     expect(pdfMaxPages()).toBe(200);
     process.env.PDF_MAX_PAGES = "500";

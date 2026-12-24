@@ -22,7 +22,20 @@ type Sheet = {
   readOnly: "LOCKED" | "FUTURE" | null;
   units: { id: string; path: string; name: string }[];
   rows: Row[];
+  notes: Record<NoteKind, string[]>;
 };
+type NoteKind = "KORMOSUCHI" | "PORAMORSHO" | "SIDDHANTO";
+const NOTE_BOXES: { key: NoteKind; title: string }[] = [
+  { key: "KORMOSUCHI", title: "কর্মসূচি" },
+  { key: "PORAMORSHO", title: "পরামর্শসমূহ" },
+  { key: "SIDDHANTO", title: "সিদ্ধান্তসমূহ" },
+];
+const noteText = (lines: string[]) => lines.join("\n");
+const noteLines = (text: string) =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
 type Edit = { mark: Mark; late: boolean; note: string };
 type Programme = { id: string; name: string };
 
@@ -62,6 +75,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [loading, setLoading] = useState(false);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [notes, setNotes] = useState<Record<NoteKind, string>>({ KORMOSUCHI: "", PORAMORSHO: "", SIDDHANTO: "" });
   const [saving, setSaving] = useState(false);
 
   // Last 12 months up to the current one.
@@ -94,6 +108,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
       const s = await api<Sheet>(`${ledgerApi(ledger)}/take?programmeId=${programmeId}&date=${date}`);
       setSheet(s);
       setEdits(Object.fromEntries(s.rows.map((r) => [r.memberId, fromStatus(r.status, r.note)])));
+      setNotes({ KORMOSUCHI: noteText(s.notes.KORMOSUCHI), PORAMORSHO: noteText(s.notes.PORAMORSHO), SIDDHANTO: noteText(s.notes.SIDDHANTO) });
     } catch (e) {
       setSheet(null);
       toast.error(e instanceof ApiError ? e.message : "তালিকা লোড করা যায়নি");
@@ -112,7 +127,12 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
       return toStatus(e) !== r.status || (e.mark ? e.note.trim() : "") !== (r.note ?? "");
     });
   }, [sheet, edits]);
-  const dirty = changed.length > 0;
+  // Boxes whose lines differ from what is saved (blank lines and spaces don't count).
+  const notesChanged = useMemo(
+    () => (sheet ? NOTE_BOXES.map((b) => b.key).filter((k) => noteText(noteLines(notes[k])) !== noteText(sheet.notes[k])) : []),
+    [sheet, notes],
+  );
+  const dirty = changed.length > 0 || notesChanged.length > 0;
 
   useEffect(() => {
     if (!dirty) return;
@@ -163,6 +183,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
             const e = edits[row.memberId]!;
             return { memberId: row.memberId, status: toStatus(e), note: e.mark ? e.note : null, expectedVersion: row.version };
           }),
+          ...(notesChanged.length ? { notes: Object.fromEntries(notesChanged.map((k) => [k, notes[k]])) } : {}),
         },
       });
       if (r.conflicts.length) toast.warning(`${toBnDigits(r.conflicts.length)} জনের তথ্য এর মধ্যে অন্য কেউ বদলেছেন। সর্বশেষ তথ্য দেখানো হলো, আবার দেখে নিন।`);
@@ -344,6 +365,31 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                   })}
                 </ul>
               </Card>
+
+              <div data-testid="take-notes">
+                <Card className="space-y-3 p-3">
+                  <div>
+                    <h2 className="font-semibold">কর্মসূচি, পরামর্শ ও সিদ্ধান্ত</h2>
+                    <p className="text-xs text-slate-500">এই প্রোগ্রামের জন্য; প্রতি লাইনে একটি বিষয় লিখুন। উপস্থিতির সাথে একই বোতামে সংরক্ষিত হবে এবং রিপোর্টে দেখাবে।</p>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {NOTE_BOXES.map((b) => (
+                      <Field key={b.key} label={b.title} htmlFor={`ta-note-${b.key}`}>
+                        <textarea
+                          id={`ta-note-${b.key}`}
+                          rows={4}
+                          value={notes[b.key]}
+                          disabled={readOnly}
+                          placeholder={readOnly ? "—" : "প্রতি লাইনে একটি…"}
+                          onChange={(ev) => setNotes((n) => ({ ...n, [b.key]: ev.target.value }))}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-600"
+                          data-testid={`take-note-${b.key}`}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </Card>
+              </div>
 
               <div className="sticky bottom-0 z-30 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
                 <div className="flex flex-wrap items-center justify-between gap-3">

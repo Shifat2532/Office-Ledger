@@ -51,8 +51,8 @@ describe("browser print view (Print / Save as PDF)", () => {
       expect(noStamp(stripPrintAdditions(html))).toBe(noStamp(preview));
       expect(html).toContain("&lt;b&gt;"); // user text stays escaped
       expect(html).toContain("শ্রীকান্ত ক্ষেত্রী");
-      // A4 landscape, embedded Bangla font, repeated table header, colours kept.
-      expect(html).toContain("@page { size: A4 landscape;");
+      // A4 portrait, embedded Bangla font, repeated table header, colours kept.
+      expect(html).toContain("@page { size: A4 portrait;");
       expect(html).toMatch(/@font-face\{font-family:"Kalpurush";[^}]*src:url\(data:font\/ttf;base64,/);
       expect(html).toContain('font-family: "Times New Roman", "Liberation Serif", Tinos, "Kalpurush", serif;');
       expect(html).toContain(".grid thead { display: table-header-group; }");

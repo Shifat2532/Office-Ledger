@@ -1,6 +1,6 @@
 // Browser "Print / Save as PDF" regression E2E. Usage: BASE_URL=http://localhost:3000 node e2e/print.e2e.cjs
 // Requires a running production server (ALLOW_SIGNUP=true), Playwright/Chromium and poppler-utils.
-// Checks: button placement, print view = preview data, print CSS (A4 landscape, toolbar hidden,
+// Checks: button placement, print view = preview data, print CSS (A4 portrait, toolbar hidden,
 // repeated table header, page numbers, colours), Bangla font embedded in the browser-made PDF,
 // CSP lets only the print script run, and a phone-width layout.
 const { chromium } = require('playwright');
@@ -105,8 +105,8 @@ const norm = (t) => t.replace(/প্রস্তুত: [^\n]*/, 'প্রস�
   const info = execFileSync('pdfinfo', [S + 'print-browser.pdf']).toString();
   const pages = Number(info.match(/Pages:\s+(\d+)/)[1]);
   const size = info.match(/Page size:\s+([\d.]+) x ([\d.]+)/);
-  assert(Math.round(+size[1]) === 842 && Math.round(+size[2]) === 595, `A4 landscape (${size[1]} x ${size[2]} pt)`);
-  assert(pages >= 3, `report split into ${pages} pages`);
+  assert(Math.round(+size[1]) === 595 && Math.round(+size[2]) === 842, `A4 portrait (${size[1]} x ${size[2]} pt)`);
+  assert(pages >= 2, `report split into ${pages} pages`); // A4 portrait: ≈ 40 rows per page
   const fonts = execFileSync('pdffonts', [S + 'print-browser.pdf']).toString();
   assert(fonts.split('\n').filter((l) => l.includes('Kalpurush')).length > 0 && fonts.split('\n').filter((l) => l.includes('Kalpurush')).every((l) => /\byes\b/.test(l)), 'Bangla font (Kalpurush) embedded');
   const page = (n) => execFileSync('pdftotext', ['-layout', '-f', String(n), '-l', String(n), S + 'print-browser.pdf', '-']).toString();

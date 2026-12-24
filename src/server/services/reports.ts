@@ -1,3 +1,4 @@
+import { toBnDigits } from "@/lib/bn";
 import type { AttendanceStatus, LedgerType, NoteKind } from "@prisma/client";
 import { z } from "zod";
 import { db } from "../db";
@@ -266,17 +267,31 @@ export function parseReportQuery(kind: "monthly" | "multi", query: unknown) {
 // ---------------------------------------------------------------------------
 
 export const NOTE_KINDS = ["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const;
-export type NotesByKind = Record<NoteKind, { id: string; content: string; sortOrder: number }[]>;
+/** source: "০৭/১২ সাধারণ সভা" for a programme's own note; absent for an (older) month-wide note. */
+export type NotesByKind = Record<NoteKind, { id: string; content: string; sortOrder: number; source?: string }[]>;
 
-export async function loadNotes(ctx: LedgerCtx, ledger: LedgerType, periods: { year: number; month: number }[]) {
+/**
+ * Notes of each period: month-wide notes written earlier (kept as they were), then the
+ * কর্মসূচি / পরামর্শ / সিদ্ধান্ত written with each programme of the report, in the
+ * report's programme order.
+ */
+export async function loadNotes(ctx: LedgerCtx, ledger: LedgerType, periods: { year: number; month: number }[], sessions: MatrixSession[] = []) {
   const reports = await db.monthlyReport.findMany({
     where: { accountId: ctx.accountId, ledgerType: ledger, orgUnitId: ctx.scopeOrgUnitId, OR: periods.map((p) => ({ year: p.year, month: p.month })) },
     include: { notes: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] } },
   });
+  const sessionNotes = sessions.length
+    ? await db.note.findMany({ where: { sessionId: { in: sessions.map((x) => x.id) } }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] })
+    : [];
   return periods.map((p) => {
     const r = reports.find((x) => x.year === p.year && x.month === p.month);
     const by: NotesByKind = { KORMOSUCHI: [], PORAMORSHO: [], SIDDHANTO: [] };
     for (const n of r?.notes ?? []) by[n.kind].push({ id: n.id, content: n.content, sortOrder: n.sortOrder });
+    for (const s of sessions) {
+      if (s.year !== p.year || s.month !== p.month) continue;
+      const source = `${toBnDigits(`${s.heldOn.slice(8)}/${s.heldOn.slice(5, 7)}`)} ${s.programmeName}`;
+      for (const n of sessionNotes) if (n.sessionId === s.id) by[n.kind].push({ id: n.id, content: n.content, sortOrder: n.sortOrder, source });
+    }
     return { year: p.year, month: p.month, notes: by };
   });
 }

@@ -328,11 +328,8 @@ async function runViewport(browser, vp, seed) {
     await p.waitForSelector('[data-testid=matrix]');
     await p.selectOption('select[aria-label="তালিকার ধরন"]', '');
     await p.waitForSelector('[data-testid=matrix]');
-    // Notes editor
-    const note = `নোট ${vp.width}: দীর্ঘ পরামর্শ — সকল উপশাখায় নিয়মিত বৈঠক ও প্রশিক্ষণ নিশ্চিত করতে হবে`;
-    await p.fill('input[aria-label="নতুন পরামর্শসমূহ"]', note);
-    await p.click('button[aria-label="পরামর্শসমূহ যুক্ত করুন"]');
-    await p.waitForSelector(`[data-testid=notes-PORAMORSHO] >> text=${note}`);
+    // কর্মসূচি / পরামর্শ / সিদ্ধান্ত (read-only here; written on the attendance page)
+    await p.waitForSelector('[data-testid=notes-PORAMORSHO] li');
   });
   await page('monthly-downloads', async () => {
     await download(() => p.locator('a[href*="format=xlsx"]').click(), 'xlsx');
@@ -468,6 +465,8 @@ async function seed(browser) {
   for (const [kind, content] of [['KORMOSUCHI', 'মাসব্যাপী সদস্য সংগ্রহ অভিযান ও দাওয়াতি সপ্তাহ পালন'], ['SIDDHANTO', 'প্রতিটি উপশাখায় মাসে অন্তত দুটি বৈঠক অনুষ্ঠিত হবে']]) {
     await ok(await p.request.post(base + '/api/ledgers/sathi/report-notes', { ...H, data: { year: Y, month: M, kind, content } }), 'note');
   }
+  // A programme's own কর্মসূচি / পরামর্শ / সিদ্ধান্ত (written on the attendance page).
+  await ok(await p.request.post(base + '/api/ledgers/sathi/take', { ...H, data: { programmeId: progs[0].id, heldOn: `${Y}-${pad(M)}-01`, notes: { PORAMORSHO: 'দীর্ঘ পরামর্শ — সকল উপশাখায় নিয়মিত বৈঠক ও প্রশিক্ষণ নিশ্চিত করতে হবে\nসময়মতো উপস্থিত থাকুন' } } }), 'session notes');
   await ctx.close();
   log(`seeded ${rows.length} members, ${sessionIds.length} sessions, account ${user}`);
   return { sessionIds };

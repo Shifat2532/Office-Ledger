@@ -70,6 +70,12 @@ const [Y, M] = today.split('-').map(Number);
   assert(dialogs >= 1 && await p.inputValue('#ta-month') === today.slice(0, 7), 'leaving with unsaved changes asks (and stays when declined)');
   await p.screenshot({ path: S + 'take-desktop.png', fullPage: true });
 
+  // ---- কর্মসূচি / পরামর্শ / সিদ্ধান্ত: three boxes, one item per line, saved with the marks
+  const box = (k) => p.locator(`[data-testid=take-note-${k}]`);
+  await box('KORMOSUCHI').fill('সাপ্তাহিক কুরআন ক্লাস\n\nদাওয়াতি কাজ');
+  await box('SIDDHANTO').fill('পরের বৈঠক শুক্রবার');
+  assert(await p.locator('[data-testid=take-notes] textarea').count() === 3, 'কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ boxes on the attendance page');
+
   // ---- save
   await p.click('[data-testid=take-save]');
   await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে');
@@ -84,6 +90,16 @@ const [Y, M] = today.split('-').map(Number);
   assert(await row(0).locator('[data-testid=mark-PRESENT]').getAttribute('aria-checked') === 'true' && await row(0).locator('[data-testid=mark-late]').isChecked() && await row(0).locator('[data-testid=mark-note]').inputValue() === '১০ মিনিট দেরি', 'উপস্থিত + লেট + মন্তব্য kept');
   assert(await row(1).locator('[data-testid=mark-LEAVE]').getAttribute('aria-checked') === 'true' && await row(1).locator('[data-testid=mark-note]').inputValue() === 'অসুস্থ', 'ছুটি + মন্তব্য kept');
   assert(await row(2).locator('[data-testid=mark-ABSENT]').getAttribute('aria-checked') === 'true', 'অনুপস্থিত kept');
+  assert(await box('KORMOSUCHI').inputValue() === 'সাপ্তাহিক কুরআন ক্লাস\nদাওয়াতি কাজ' && await box('SIDDHANTO').inputValue() === 'পরের বৈঠক শুক্রবার' && await box('PORAMORSHO').inputValue() === '', 'কর্মসূচি / সিদ্ধান্ত kept with the programme (blank lines dropped)');
+
+  // ---- only a note changed: save is enabled and saves it
+  await box('PORAMORSHO').fill('সময়মতো আসুন');
+  assert(!(await p.isDisabled('[data-testid=take-save]')), 'a changed note alone can be saved');
+  await p.click('[data-testid=take-save]');
+  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');
+  await p.waitForFunction(() => document.querySelector('[data-testid=take-save]')?.disabled);
+  const again = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${await p.inputValue('#ta-programme')}&date=${today}`)).json();
+  assert(JSON.stringify(again.notes) === JSON.stringify({ KORMOSUCHI: ['সাপ্তাহিক কুরআন ক্লাস', 'দাওয়াতি কাজ'], PORAMORSHO: ['সময়মতো আসুন'], SIDDHANTO: ['পরের বৈঠক শুক্রবার'] }), 'notes saved on the server');
 
   // ---- correction: one change only
   await row(4).locator('[data-testid=mark-LEAVE]').click();
@@ -110,6 +126,17 @@ const [Y, M] = today.split('-').map(Number);
   await p.waitForSelector('[data-testid=row-comment]');
   const cm = await p.locator('[data-testid=row-comment]').allTextContents();
   assert(cm.some((t) => t.includes('১০ মিনিট দেরি')) && cm.some((t) => t.includes('অসুস্থ')), 'monthly report shows the মন্তব্য column');
+  const heads = (await p.locator('[data-testid=matrix] thead').textContent()).replace(/\s+/g, ' ');
+  assert(heads.includes('মোট প্রোগ্রাম') && !/বাকি/.test(heads), `totals: "মোট প্রোগ্রাম" column, no "বাকি" (${heads})`);
+  const tp = await p.locator('[data-testid=row-programmes]').allTextContents();
+  const pr = await p.locator('[data-testid=row-present]').allTextContents();
+  assert(tp.every((t) => t.trim() === '১') && JSON.stringify(pr.map((t) => t.trim())) === JSON.stringify(['১', '০', '০', '১', '০']), `মোট প্রোগ্রাম ${tp.join(',')} · উপস্থিত ${pr.join(',')} (plain counts, no "১/১")`);
+  const rn = (await p.textContent('[data-testid=report-notes]')).replace(/\s+/g, ' ');
+  const bnd = (today.slice(8) + '/' + today.slice(5, 7)).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+  assert(rn.includes(`${bnd} সাপ্তাহিক বৈঠকঃ সাপ্তাহিক কুরআন ক্লাস`) && rn.includes('দাওয়াতি কাজ') && rn.includes('সময়মতো আসুন') && rn.includes('পরের বৈঠক শুক্রবার'), 'monthly report shows the programme\'s কর্মসূচি / পরামর্শ / সিদ্ধান্ত with date + programme');
+  assert(await p.locator('[data-testid=report-notes] input, [data-testid=report-notes] button').count() === 0, 'report notes are read-only (written on the attendance page)');
+  const html = await (await p.request.get(base + `/api/ledgers/sathi/reports/monthly?year=${Y}&month=${M}&format=html`)).text();
+  assert(html.includes('@page { size: A4 portrait;') && html.includes('সাপ্তাহিক বৈঠকঃ </b>সাপ্তাহিক কুরআন ক্লাস'), 'PDF / print document: A4 portrait with the notes');
   await p.screenshot({ path: S + 'take-monthly-comments.png', fullPage: true });
   await p.goto(base + '/ledger/sathi');
   await p.waitForSelector('#ta-month');

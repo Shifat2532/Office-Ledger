@@ -145,4 +145,94 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     expect(values).toContain("মন্তব্য");
     expect(values).toContain(text);
   });
+
+  it("কর্মসূচি / পরামর্শ / সিদ্ধান্ত: saved with the programme (one item per line), reopened, audited, in every report", async () => {
+    const { a, ids, p } = await setup();
+    // Notes may be saved alone (no marks): the session is created then.
+    const r1 = await takeAttendance(a.ctx, "SATHI", {
+      programmeId: p.id,
+      heldOn: TODAY,
+      notes: { KORMOSUCHI: "  সাপ্তাহিক কুরআন ক্লাস \n\n<i>দাওয়াতি কাজ</i>", SIDDHANTO: "পরের বৈঠক শুক্রবার" },
+    });
+    expect(r1.created).toBe(true);
+    expect(r1.notesChanged).toBe(true);
+    let sheet = await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: TODAY });
+    expect(sheet.sessionId).toBe(r1.sessionId);
+    expect(sheet.notes).toEqual({ KORMOSUCHI: ["সাপ্তাহিক কুরআন ক্লাস", "<i>দাওয়াতি কাজ</i>"], PORAMORSHO: [], SIDDHANTO: ["পরের বৈঠক শুক্রবার"] });
+
+    // Same text again changes nothing; marks + a changed box in one save.
+    const r2 = await takeAttendance(a.ctx, "SATHI", {
+      programmeId: p.id,
+      heldOn: TODAY,
+      changes: [{ memberId: ids.j, status: "PRESENT", expectedVersion: null }],
+      notes: { KORMOSUCHI: "সাপ্তাহিক কুরআন ক্লাস\n<i>দাওয়াতি কাজ</i>", PORAMORSHO: "সময়মতো আসুন" },
+    });
+    expect(r2.created).toBe(false);
+    expect(r2.applied).toHaveLength(1);
+    sheet = await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: TODAY });
+    expect(sheet.notes.PORAMORSHO).toEqual(["সময়মতো আসুন"]);
+    expect(sheet.notes.KORMOSUCHI).toHaveLength(2);
+    // Emptying a box removes its lines.
+    await takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: { SIDDHANTO: "  " } });
+    sheet = await getTakeSheet(a.ctx, "SATHI", { programmeId: p.id, date: TODAY });
+    expect(sheet.notes.SIDDHANTO).toEqual([]);
+    const logs = await db.auditLog.findMany({ where: { accountId: a.accountId, action: "session.notes" } });
+    expect(logs.map((l) => (l.after as { kind: string }).kind).sort()).toEqual(["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO", "SIDDHANTO"]);
+
+    // Validation: too long a line, unknown box, nothing to save; locked months stay read-only.
+    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: { KORMOSUCHI: "ক".repeat(1001) } }))).code).toBe("VALIDATION");
+    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: { OTHER: "x" } }))).code).toBe("VALIDATION");
+    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, notes: {} }))).code).toBe("VALIDATION");
+    expect((await err(takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: PREV, notes: { KORMOSUCHI: "x" } }))).code).toBe("FORBIDDEN");
+    expect(await db.programmeSession.count({ where: { accountId: a.accountId, heldOn: new Date(PREV) } })).toBe(0);
+
+    // Reports: JSON, preview / PDF HTML (escaped, with date + programme) and Excel.
+    const q = { year: TODAY.slice(0, 4), month: String(Number(TODAY.slice(5, 7))) };
+    const dm = (TODAY.slice(8) + "/" + TODAY.slice(5, 7)).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]!);
+    const json = (await generateReport(a.ctx, "SATHI", "monthly", "json", q)).body as { notes: { notes: Record<string, { content: string; source?: string }[]> }[] };
+    expect(json.notes[0]!.notes.KORMOSUCHI!.map((n) => [n.source, n.content])).toEqual([
+      [`${dm} সাপ্তাহিক বৈঠক`, "সাপ্তাহিক কুরআন ক্লাস"],
+      [`${dm} সাপ্তাহিক বৈঠক`, "<i>দাওয়াতি কাজ</i>"],
+    ]);
+    const html = (await generateReport(a.ctx, "SATHI", "monthly", "html", q)).body as string;
+    expect(html).toContain(`<b>${dm} সাপ্তাহিক বৈঠকঃ </b>সাপ্তাহিক কুরআন ক্লাস`);
+    expect(html).toContain("&lt;i&gt;দাওয়াতি কাজ&lt;/i&gt;");
+    expect(html).not.toContain("<i>দাওয়াতি");
+    expect(html).toContain("সময়মতো আসুন");
+    const x = await generateReport(a.ctx, "SATHI", "monthly", "xlsx", q);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(x.body as unknown as ExcelJS.Buffer);
+    const ns = wb.getWorksheet("কর্মসূচি-পরামর্শ-সিদ্ধান্ত")!;
+    expect(ns.getRow(1).values).toEqual([undefined, "মাস", "প্রোগ্রাম", "ধরন", "ক্রম", "বিবরণ"]);
+    const rows = [2, 3, 4].map((i) => [ns.getRow(i).getCell(2).value, ns.getRow(i).getCell(3).value, ns.getRow(i).getCell(5).value]);
+    expect(rows).toEqual([
+      [`${dm} সাপ্তাহিক বৈঠক`, "কর্মসূচি", "সাপ্তাহিক কুরআন ক্লাস"],
+      [`${dm} সাপ্তাহিক বৈঠক`, "কর্মসূচি", "<i>দাওয়াতি কাজ</i>"],
+      [`${dm} সাপ্তাহিক বৈঠক`, "পরামর্শ", "সময়মতো আসুন"],
+    ]);
+  });
+
+  it("report totals: 'মোট প্রোগ্রাম' then উপস্থিত as a plain count; no 'বাকি' column", async () => {
+    const { a, ids, p } = await setup();
+    const p2 = await createProgramme(a.ctx, "SATHI", { name: "সাধারণ সভা" });
+    await takeAttendance(a.ctx, "SATHI", { programmeId: p.id, heldOn: TODAY, changes: [{ memberId: ids.j, status: "LATE", expectedVersion: null }] });
+    await takeAttendance(a.ctx, "SATHI", { programmeId: p2.id, heldOn: TODAY, changes: [{ memberId: ids.j, status: "ABSENT", expectedVersion: null }] });
+    const q = { year: TODAY.slice(0, 4), month: String(Number(TODAY.slice(5, 7))) };
+    const html = (await generateReport(a.ctx, "SATHI", "monthly", "html", q)).body as string;
+    expect(html).toContain(
+      '<th rowspan="1" class="tot">মোট প্রোগ্রাম</th><th rowspan="1" class="tot">উপস্থিত</th><th rowspan="1" class="tot">লেট</th><th rowspan="1" class="tot">ছুটি</th><th rowspan="1" class="tot">অনুপস্থিত</th><th rowspan="1" class="cmt">মন্তব্য</th>',
+    );
+    expect(html).not.toContain(">বাকি<");
+    // জামাল: 2 programmes, present 1 (late), absent 1 → ২ | ১ | ১ | ০ | ১, no "১/২".
+    expect(html).toMatch(/জামাল<\/td>(<td[^>]*>[^<]*<\/td>){2}<td class="c">২<\/td><td class="c b">১<\/td><td class="c">১<\/td><td class="c">০<\/td><td class="c">১<\/td>/);
+    expect(html).not.toContain("১/২</td>");
+    const x = await generateReport(a.ctx, "SATHI", "monthly", "xlsx", q);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(x.body as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet("রিপোর্ট")!;
+    const vals: string[][] = [];
+    ws.eachRow((row) => vals.push((row.values as unknown[]).slice(1).map((v) => String(v ?? ""))));
+    expect(vals.find((r) => r.includes("মোট প্রোগ্রাম"))!.slice(-6)).toEqual(["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "মন্তব্য"]);
+    expect(vals.find((r) => r.includes("জামাল"))!.slice(-6, -1)).toEqual(["2", "1", "1", "0", "1"]);
+  });
 });

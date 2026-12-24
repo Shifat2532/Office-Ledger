@@ -7,6 +7,7 @@ import { AppError } from "@/server/errors";
 import { buildMatrix, makePeriod } from "@/server/services/reports";
 import { addNote, deleteNote, listNotes, updateNote } from "@/server/services/notes";
 import { generateReport } from "@/server/reports/generate";
+import { COLS_IN_LAST_TABLE, columnChunks } from "@/server/reports/html";
 import { closePdfBrowser } from "@/server/reports/pdf";
 import { saveAttendance } from "@/server/services/attendance";
 import { createProgramme } from "@/server/services/programmes";
@@ -188,7 +189,7 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     expect(html).toContain("@font-face");
   });
 
-  it("PDF: real file, A4 landscape, embedded Bangla font, correct Unicode text", async () => {
+  it("PDF: real file, A4 portrait, embedded Bangla font, correct Unicode text", async () => {
     const { ctx } = await setup();
     await addNote(ctx, "SATHI", { year: Y, month: M, kind: "KORMOSUCHI", content: "সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ" });
     const r = await generateReport(ctx, "SATHI", "monthly", "pdf", { year: String(Y), month: String(M) });
@@ -200,7 +201,7 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     writeFileSync(file, pdf);
     if (hasPoppler) {
       const info = execFileSync("pdfinfo", [file]).toString();
-      expect(info).toMatch(/Page size:\s+841\.\d+ x 59[45]\.\d+ pts \(A4\)/); // A4 landscape
+      expect(info).toMatch(/Page size:\s+59[45]\.\d+ x 841\.\d+ pts \(A4\)/); // A4 portrait
       const fonts = execFileSync("pdffonts", [file]).toString();
       expect(fonts).toMatch(/Kalpurush/); // Bangla
       expect(fonts.split("\n").filter((l) => l.includes("Kalpurush")).every((l) => /\byes\b/.test(l))).toBe(true); // embedded
@@ -234,7 +235,11 @@ describe("rendering: HTML preview, PDF and Excel", () => {
       execFileSync("pdftoppm", ["-png", "-r", "60", "-f", "1", "-l", "1", file, `${OUT}/report-multi`]);
     }
     const html = (await generateReport(ctx, "SATHI", "multi", "html", { months: `${ym(LY, LM)},${ym(Y, M)}` })).body as string;
-    expect((html.match(/<table class="grid">/g) ?? []).length).toBe(2); // >14 session columns → 2 tables
+    const n = ((await generateReport(ctx, "SATHI", "multi", "json", { months: `${ym(LY, LM)},${ym(Y, M)}` })).body as { sessions: unknown[] }).sessions.length;
+    expect(n).toBeGreaterThan(COLS_IN_LAST_TABLE);
+    const tables = (html.match(/<table class="grid">/g) ?? []).length;
+    expect(tables).toBe(columnChunks(n).length); // A4 portrait: wide reports are split into several tables
+    expect(tables).toBeGreaterThanOrEqual(2);
     expect(html).toContain('class="month"');
   }, 60_000);
 
@@ -256,7 +261,7 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     expect(dataRow).toContain("লে");
     expect(dataRow).toContain("P");
     const notes = wb.getWorksheet("কর্মসূচি-পরামর্শ-সিদ্ধান্ত")!;
-    expect(notes.getRow(2).getCell(4).value).toBe("নিয়মিত উপস্থিত থাকুন");
+    expect(notes.getRow(2).getCell(5).value).toBe("নিয়মিত উপস্থিত থাকুন");
   });
 
   it("generating reports never changes historical data", async () => {

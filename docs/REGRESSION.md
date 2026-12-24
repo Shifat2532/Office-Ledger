@@ -308,3 +308,34 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
 | `e2e/take.e2e.cjs` | ✅ 26 / 26. New: the ⋮ menu items, আগের উপস্থিতি reopening the saved attendance, and the মন্তব্য column in the monthly report |
 | `e2e/security.e2e.cjs` | ✅ 26. New: an XSS payload in a মন্তব্য stays text on the attendance page, the monthly view and the report preview |
 | Full regression | ✅ lint and `tsc` clean. Vitest 171 + 6 skipped, and 177/177 as `ledger_app`. E2E: foundation 32, ledger 30, programmes 22, attendance 28, reports 33, print 30, order 24, responsive 105/105, security 26, take 26. The E2E changes only follow the new links: ledger cards and the session list open the attendance page, the ⋮ menu replaces the strip, and the bulk Department edit is checked via the API |
+
+## Report totals, A4 portrait, notes per programme (after the redesign)
+
+- **Report totals:** after the programme columns the report shows মোট প্রোগ্রাম, উপস্থিত, লেট, ছুটি, অনুপস্থিত, মন্তব্য.
+  - মোট প্রোগ্রাম is the number of programmes that applied to the person.
+  - উপস্থিত is a plain count (no more "১/২").
+  - The বাকি column is gone from the in-app view, preview, PDF, print and Excel. The attendance page's running summary still shows বাকি while marking.
+- **A4 portrait:** the server PDF, the preview and browser print are A4 portrait.
+  - Wide reports are split into tables of at most 12 programme columns. The last table, which also carries the totals and মন্তব্য, has at most 5.
+  - Notes are always printed below the tables.
+  - The PDF page estimate was re-measured on portrait: about 40 rows per page, estimated with 36. For example, 200 rows × 4 programmes measured 6 pages (estimate 7), and 300 × 101 measured 63 (estimate 82).
+  - Excel keeps its own page setup.
+- **কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ per programme:** three boxes on the attendance page, one item per line, saved with the same "সংরক্ষণ করুন" button.
+  - A save may change only the notes, with no marks; the session is then created as on a first save.
+  - Only boxes whose lines changed are rewritten, and each change is audit-logged (`session.notes`).
+  - Locked past months and future dates are refused, as for attendance.
+  - Lines are limited to 1000 characters and 50 lines per box.
+  - No database change: the existing `notes` table already allows a note to belong to a session (`notes_exactly_one_parent`).
+- **In reports**, each line shows its date and programme, for example "০৭/১২ সাপ্তাহিক বৈঠকঃ …". This applies to the monthly and multi-month views, the preview, PDF, print and Excel; Excel has a new "প্রোগ্রাম" column in its notes sheet.
+  - Month-wide notes written earlier are kept unchanged and still shown.
+  - The monthly page no longer has the month-wide notes editor; notes are read-only there.
+
+| Check | Result |
+|---|---|
+| `tests/take-attendance.test.ts` | ✅ 7 / 7. New: notes saved alone or with marks, reopened, unchanged text not rewritten, a box emptied, audit, validation, locked month refused, notes in JSON / HTML (escaped) / Excel. Also checks the totals columns (HTML and Excel) and that বাকি is gone |
+| `tests/reports.test.ts`, `pdf-limit`, `print-layout` | ✅ updated for A4 portrait (page size 595 × 842 pt, column split, re-measured page estimate) |
+| `e2e/take.e2e.cjs` | ✅ 35. New: three note boxes, saved with the marks, kept on reopening, a note-only save, totals columns in the monthly report, read-only notes with date + programme, portrait PDF document |
+| `e2e/reports.e2e.cjs` | ✅ 33. Notes are written on the attendance page and shown in the monthly report and the preview |
+| `e2e/print.e2e.cjs` | ✅ 30. The browser-made PDF is A4 portrait. 70 rows now fit on 2 pages, which still checks the header repeating on page 2 |
+| `e2e/foundation.e2e.cjs` | ✅ 32 (3 runs). The test now waits for the unit list to reload after the toast; that race was in the test, not in the app |
+| Full regression | ✅ lint and `tsc` clean. Vitest 173 + 6 skipped, and 179/179 as `ledger_app`. E2E: foundation 32, ledger 30, programmes 22, attendance 28, reports 33, print 30, order 24, responsive 105/105 (no warnings), security 26, take 35. No database change; the schema fingerprint stays `fa457ec4…` |

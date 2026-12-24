@@ -1,4 +1,4 @@
-import type { LedgerType } from "@prisma/client";
+import type { LedgerType, NoteKind, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "../db";
 import { AppError } from "../errors";
@@ -31,7 +31,54 @@ export type TakeSheet = {
   readOnly: "LOCKED" | "FUTURE" | null;
   units: ReturnType<typeof unitsDTO>;
   rows: SheetRow[];
+  /** কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ of this programme, one item per line. */
+  notes: SessionNotes;
 };
+
+export const SESSION_NOTE_KINDS = ["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const satisfies readonly NoteKind[];
+export type SessionNotes = Record<NoteKind, string[]>;
+const MAX_NOTE_LINES = 50;
+const MAX_NOTE_LINE = 1000;
+const emptyNotes = (): SessionNotes => ({ KORMOSUCHI: [], PORAMORSHO: [], SIDDHANTO: [] });
+
+/** Text of one box → its non-empty lines (trimmed, NFC), validated. */
+const noteLines = z
+  .string()
+  .max(60_000, "লেখা অনেক বড়")
+  .transform((t) =>
+    t
+      .normalize("NFC")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean),
+  )
+  .refine((a) => a.length <= MAX_NOTE_LINES, `প্রতিটি অংশে সর্বোচ্চ ${MAX_NOTE_LINES}টি লাইন লেখা যায়`)
+  .refine((a) => a.every((l) => l.length <= MAX_NOTE_LINE), `প্রতিটি লাইন সর্বোচ্চ ${MAX_NOTE_LINE} অক্ষরের হতে পারে`);
+const notesSchema = z.object({ KORMOSUCHI: noteLines, PORAMORSHO: noteLines, SIDDHANTO: noteLines }).partial().strict();
+
+async function loadSessionNotes(sessionId: string): Promise<SessionNotes> {
+  const out = emptyNotes();
+  const rows = await db.note.findMany({ where: { sessionId }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { kind: true, content: true } });
+  for (const n of rows) out[n.kind].push(n.content);
+  return out;
+}
+
+/** Replaces the lines of each given kind (only kinds whose text actually changed); audit-logged. */
+async function saveSessionNotes(tx: Prisma.TransactionClient, ctx: LedgerCtx, sessionId: string, notes: Partial<SessionNotes>) {
+  let changed = false;
+  for (const kind of SESSION_NOTE_KINDS) {
+    const next = notes[kind];
+    if (!next) continue;
+    const cur = await tx.note.findMany({ where: { sessionId, kind }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { content: true } });
+    const before = cur.map((n) => n.content);
+    if (before.length === next.length && before.every((c, i) => c === next[i])) continue;
+    await tx.note.deleteMany({ where: { sessionId, kind } });
+    if (next.length) await tx.note.createMany({ data: next.map((content, i) => ({ sessionId, kind, content, sortOrder: i })) });
+    await audit(tx, ctx, "session.notes", "session", sessionId, { before: { kind, lines: before }, after: { kind, lines: next } });
+    changed = true;
+  }
+  return changed;
+}
 
 function readOnlyReason(date: string): TakeSheet["readOnly"] {
   if (isLockedDate(date)) return "LOCKED";
@@ -55,7 +102,7 @@ export async function getTakeSheet(ctx: LedgerCtx, ledger: LedgerType, query: un
   const existing = await findSession(ctx, p.id, date);
   if (existing) {
     const sheet = await getSheet(ctx, existing.id);
-    return { sessionId: existing.id, programme: { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: sheet.units, rows: sheet.rows };
+    return { sessionId: existing.id, programme: { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: sheet.units, rows: sheet.rows, notes: await loadSessionNotes(existing.id) };
   }
   const tree = await loadUnitTree(db, ctx, ledger);
   const allowed = new Set(tree.ordered.map((u) => u.id));
@@ -68,13 +115,14 @@ export async function getTakeSheet(ctx: LedgerCtx, ledger: LedgerType, query: un
     if (unitId) rows.push({ memberId: m.id, code: m.code, name: m.name, unitId, status: null, note: null, version: null });
   }
   rows.sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(byId.get(a.memberId)!, byId.get(b.memberId)!));
-  return { sessionId: null, programme: { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: unitsDTO(tree), rows };
+  return { sessionId: null, programme: { id: p.id, name: p.name }, date, readOnly: readOnlyReason(date), units: unitsDTO(tree), rows, notes: emptyNotes() };
 }
 
 const takeSchema = z.object({
   programmeId: z.string().uuid("প্রোগ্রাম নির্বাচন করুন"),
   heldOn: z.string().refine(isValidISODate, "সঠিক তারিখ দিন"),
-  changes: z.unknown(),
+  changes: z.unknown().optional(),
+  notes: z.unknown().optional(),
 });
 
 /**
@@ -85,8 +133,12 @@ const takeSchema = z.object({
  */
 export async function takeAttendance(ctx: LedgerCtx, ledger: LedgerType, input: unknown) {
   assertLedgerAllowed(ctx, ledger);
-  const { programmeId, heldOn, changes: rawChanges } = parse(takeSchema, input);
-  const changes = parseChanges({ changes: rawChanges });
+  const { programmeId, heldOn, changes: rawChanges, notes: rawNotes } = parse(takeSchema, input);
+  const notes = rawNotes === undefined ? undefined : parse(notesSchema, rawNotes);
+  const hasNotes = !!notes && Object.keys(notes).length > 0;
+  // A save may change only the কর্মসূচি / পরামর্শ / সিদ্ধান্ত; then no marks are needed.
+  const onlyNotes = hasNotes && (rawChanges === undefined || (Array.isArray(rawChanges) && rawChanges.length === 0));
+  const changes = onlyNotes ? [] : parseChanges({ changes: rawChanges });
   if (heldOn > todayISO()) throw new AppError("CONFLICT", "আগামী তারিখের উপস্থিতি এখনো নেওয়া যায় না");
   if (isLockedDate(heldOn)) throw new AppError("FORBIDDEN", "পুরোনো মাসের উপস্থিতি পরিবর্তন করা যায় না (ইতিহাস লক)");
   const run = () =>
@@ -108,8 +160,9 @@ export async function takeAttendance(ctx: LedgerCtx, ledger: LedgerType, input: 
           created = true;
           await audit(tx, ctx, "session.create", "session", session.id, { after: { ledger, programme: p.name, heldOn } });
         }
-        const r = await applyChanges(tx, ctx, session.id, changes);
-        return { sessionId: session.id, created, ...r };
+        const r = changes.length ? await applyChanges(tx, ctx, session.id, changes) : { applied: [], conflicts: [] };
+        const notesChanged = hasNotes ? await saveSessionNotes(tx, ctx, session.id, notes!) : false;
+        return { sessionId: session.id, created, notesChanged, ...r };
       },
       { timeout: 60_000 },
     );

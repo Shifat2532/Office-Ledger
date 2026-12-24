@@ -68,42 +68,21 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
   assert((await p.locator('[data-testid=report-meta]').textContent()).includes('প্রযোজ্য নয়'), 'not-applicable count shown separately from unmarked');
 
-  // notes: add / edit / delete
-  const addNote = async (kind, text) => {
-    await p.fill(`[data-testid=notes-${kind}] input[aria-label^="নতুন"]`, text);
-    await p.click(`[data-testid=notes-${kind}] button[aria-label$="যুক্ত করুন"]`);
-    await p.waitForSelector(`[data-testid=notes-${kind}] li:has-text("${text}")`);
-  };
-  await addNote('KORMOSUCHI', 'মাসিক সাথী বৈঠক নিয়মিত আয়োজন');
-  await addNote('KORMOSUCHI', 'সাপ্তাহিক কুরআন ক্লাস');
-  await addNote('PORAMORSHO', 'সময়মতো উপস্থিত হতে হবে');
-  await addNote('SIDDHANTO', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার');
-  await p.click('[data-testid=notes-KORMOSUCHI] button[aria-label="কর্মসূচি 2 সম্পাদনা"]');
-  await p.fill('[data-testid=notes-KORMOSUCHI] input[aria-label="কর্মসূচি সম্পাদনা"]', 'সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ');
-  await p.click('[data-testid=notes-KORMOSUCHI] button[aria-label="সংরক্ষণ"]');
+  // কর্মসূচি / পরামর্শ / সিদ্ধান্ত: written with the programme on the attendance page,
+  // shown read-only in the monthly report (and in the preview / PDF below).
+  const s1Date = D > 1 ? first : today;
+  await p.goto(base + `/ledger/sathi?programme=${prog.id}&date=${s1Date}`);
+  await p.waitForSelector('[data-testid=take-notes]');
+  await p.fill('[data-testid=take-note-KORMOSUCHI]', 'মাসিক সাথী বৈঠক নিয়মিত আয়োজন\nসাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ');
+  await p.fill('[data-testid=take-note-PORAMORSHO]', 'সময়মতো উপস্থিত হতে হবে');
+  await p.fill('[data-testid=take-note-SIDDHANTO]', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার');
+  await p.click('[data-testid=take-save]');
+  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে');
+  await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
   await p.waitForSelector('[data-testid=notes-KORMOSUCHI] li:has-text("সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ")');
-  await addNote('PORAMORSHO', 'মুছে ফেলার জন্য');
-  p.once('dialog', (d) => d.accept());
-  await p.click('[data-testid=notes-PORAMORSHO] button[aria-label="পরামর্শসমূহ 2 মুছুন"]');
-  await p.waitForSelector('[data-testid=notes-PORAMORSHO] li:has-text("মুছে ফেলার জন্য")', { state: 'detached' });
-  log('ok notes add / edit / delete');
-
-  // Regression: a note typed right after changing the list type must not be lost while the
-  // report reloads (the editor used to unmount and remount). The report API is slowed down.
-  await p.route(/\/reports\/monthly\?/, async (r) => { await new Promise((x) => setTimeout(x, 600)); await r.continue().catch(() => {}); });
-  await p.selectOption('select[aria-label="তালিকার ধরন"]', 'THANA');
-  const raceText = 'ফিল্টার বদলের সময় লেখা নোট';
-  await p.fill('[data-testid=notes-PORAMORSHO] input[aria-label^="নতুন"]', raceText);
-  await p.waitForSelector('td:has-text("উত্তর থানা")');
-  await p.click('[data-testid=notes-PORAMORSHO] button[aria-label$="যুক্ত করুন"]');
-  await p.waitForSelector(`[data-testid=notes-PORAMORSHO] li:has-text("${raceText}")`, { timeout: 10_000 });
-  await p.unroute(/\/reports\/monthly\?/);
-  log('ok note typed during a report reload is kept and saved');
-  p.once('dialog', (d) => d.accept());
-  await p.click(`[data-testid=notes-PORAMORSHO] li:has-text("${raceText}") button[aria-label$="মুছুন"]`);
-  await p.waitForSelector(`[data-testid=notes-PORAMORSHO] li:has-text("${raceText}")`, { state: 'detached' });
-  await p.selectOption('select[aria-label="তালিকার ধরন"]', '');
-  await p.waitForSelector('[data-testid=matrix]');
+  const nk = await p.locator('[data-testid=notes-KORMOSUCHI] li').allTextContents();
+  assert(nk.length === 2 && nk.every((t) => t.includes('সাথী বৈঠকঃ')), `notes in the monthly report, each with date + programme (${nk.join(' | ')})`);
+  assert(await p.locator('[data-testid=notes-PORAMORSHO] li:has-text("সময়মতো উপস্থিত হতে হবে")').count() === 1 && await p.locator('[data-testid=notes-SIDDHANTO] li:has-text("প্রথম শুক্রবার")').count() === 1, 'পরামর্শ / সিদ্ধান্ত shown');
 
   // filters
   await p.selectOption('select[aria-label="তালিকার ধরন"]', 'THANA');

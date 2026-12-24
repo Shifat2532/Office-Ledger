@@ -60,6 +60,8 @@ export function UnitFilterSelect({ units, value, onChange }: { units: UnitInfo[]
  * (sticky, wrapped at word boundaries); the group column scrolls away and is kept
  * narrow. From sm up the group column is the sticky one, as before.
  */
+/** Per-person columns after the programmes ("মোট প্রোগ্রাম" = programmes that applied to the person). */
+const TAIL = ["মোট প্রোগ্রাম", "উপস্থিত", "লেট", "ছুটি", "অনুপ.", "মন্তব্য"];
 const GROUP_CELL = "max-w-28 border border-slate-200 px-2 sm:sticky sm:left-0 sm:z-10 sm:max-w-none";
 const NAME_CELL = "sticky left-0 z-10 max-w-40 border border-slate-200 px-2 sm:static sm:max-w-none sm:whitespace-nowrap";
 
@@ -115,8 +117,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                   {m.label}
                 </th>
               ))}
-              {["উপস্থিত", "লেট", "ছুটি", "অনুপ.", "বাকি", "মন্তব্য"].map((h) => (
-                <th key={h} rowSpan={rs} className="border border-slate-200 bg-slate-50 px-2 py-2">
+              {TAIL.map((h) => (
+                <th key={h} rowSpan={rs} className="min-w-14 border border-slate-200 bg-slate-50 px-2 py-2 whitespace-nowrap">
                   {h}
                 </th>
               ))}
@@ -134,8 +136,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
               </th>
             ))}
             {!multi &&
-              ["উপস্থিত", "লেট", "ছুটি", "অনুপ.", "বাকি", "মন্তব্য"].map((h) => (
-                <th key={h} className="border border-slate-200 px-2 py-2">
+              TAIL.map((h) => (
+                <th key={h} className="min-w-14 border border-slate-200 px-2 py-2 whitespace-nowrap">
                   {h}
                 </th>
               ))}
@@ -149,7 +151,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 {toBnDigits(`${s.heldOn.slice(8)}/${s.heldOn.slice(5, 7)}`)}
               </td>
             ))}
-            <td colSpan={6} className="border border-slate-200" />
+            <td colSpan={TAIL.length} className="border border-slate-200" />
           </tr>
           <tr className="text-xs font-semibold">
             <td colSpan={lead} className="border border-slate-200 px-2 py-1 text-right text-slate-600">
@@ -160,7 +162,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 {data.sessions[i]!.future ? "—" : `${toBnDigits(t.present)}/${toBnDigits(t.total)}`}
               </td>
             ))}
-            <td colSpan={6} className="border border-slate-200" />
+            <td colSpan={TAIL.length} className="border border-slate-200" />
           </tr>
         </thead>
         <tbody>
@@ -185,13 +187,15 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                         <CellView c={c} />
                       </td>
                     ))}
-                    <td className="border border-slate-200 px-2 text-center font-semibold">
-                      {toBnDigits(r.totals.present)}/{toBnDigits(r.totals.total)}
+                    <td className="border border-slate-200 px-2 text-center" data-testid="row-programmes">
+                      {toBnDigits(r.totals.total)}
+                    </td>
+                    <td className="border border-slate-200 px-2 text-center font-semibold" data-testid="row-present">
+                      {toBnDigits(r.totals.present)}
                     </td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.late)}</td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.leave)}</td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.absent)}</td>
-                    <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.unmarked)}</td>
                     <td className="max-w-64 min-w-32 border border-slate-200 px-2 py-1 text-xs whitespace-normal text-slate-700" data-testid="row-comment">
                       {commentText(data.sessions, r.comments)}
                     </td>

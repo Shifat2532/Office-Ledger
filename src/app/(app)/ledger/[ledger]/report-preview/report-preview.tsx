@@ -47,7 +47,7 @@ export function ReportPreview({ ledger }: { ledger: LedgerKey }) {
         </div>
       </div>
       <p className="text-sm text-slate-500">
-        {LEDGER_LABEL[ledger]} — {kind === "monthly" ? "মাসিক" : "একাধিক মাসের"} রিপোর্টের প্রিভিউ (A4 Landscape)। PDF-এ ও “প্রিন্ট / PDF হিসেবে সেভ”-এ হুবহু এই বিন্যাস থাকবে; প্রতি পৃষ্ঠার নিচে পৃষ্ঠা নম্বর যুক্ত হবে। প্রিন্ট বোতাম নতুন ট্যাবে আপনার ব্রাউজারের প্রিন্ট উইন্ডো খোলে।
+        {LEDGER_LABEL[ledger]} — {kind === "monthly" ? "মাসিক" : "একাধিক মাসের"} রিপোর্টের প্রিভিউ (A4 Portrait)। PDF-এ ও “প্রিন্ট / PDF হিসেবে সেভ”-এ হুবহু এই বিন্যাস থাকবে; প্রতি পৃষ্ঠার নিচে পৃষ্ঠা নম্বর যুক্ত হবে। প্রিন্ট বোতাম নতুন ট্যাবে আপনার ব্রাউজারের প্রিন্ট উইন্ডো খোলে।
       </p>
       <div className="relative overflow-auto rounded-xl border border-slate-300 bg-slate-200 p-2 sm:p-4">
         {!loaded && (

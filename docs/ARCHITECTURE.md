@@ -222,7 +222,7 @@ These are in `prisma/migrations/*/migration.sql` and hold even if application co
 * **PDF** (`reports/html.ts` + `reports/pdf.ts`): one HTML template, modelled on the
   paper কার্য বিবরণী, is used for both the preview (iframe, CSP: no scripts or external
   loads) and the PDF.
-  * Headless Chromium prints A4 landscape with repeating table headers and "Page x of y".
+  * Headless Chromium prints A4 portrait with repeating table headers and "Page x of y".
   * Noto Sans Bengali (OFL) is inlined as a data URI and embedded as a subset. Chromium
     shapes conjuncts with HarfBuzz; this was verified with `pdffonts`/`pdftotext` and by
     rasterising pages.

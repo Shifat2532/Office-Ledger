@@ -12,10 +12,9 @@ import { ledgerApi } from "@/components/ledger/shared";
 import type { ProgrammeOption } from "@/components/ledger/period-selector";
 import { Legend, SummaryCards } from "@/components/ledger/attendance-ui";
 import { GroupSelect, ReportMatrix, UnitFilterSelect, type GroupLevel, type MatrixData } from "@/components/ledger/report-matrix";
-import { ReportActions } from "@/components/ledger/report-extras";
+import { NotesView, ReportActions, type NoteMonth } from "@/components/ledger/report-extras";
 
 type Periods = { current: { year: number; month: number }; years: number[] };
-type NoteMonth = { year: number; month: number; notes: Record<"KORMOSUCHI" | "PORAMORSHO" | "SIDDHANTO", { id: string; content: string }[]> };
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 const MAX = 12;
 
@@ -159,26 +158,7 @@ export function MultiMonthView({ ledger }: { ledger: LedgerKey }) {
           </p>
           <Legend />
           <ReportMatrix ledger={ledger} data={data} groupLevel={group} />
-          {data.notes.some((n) => Object.values(n.notes).some((l) => l.length)) && (
-            <Card className="p-4">
-              <h2 className="mb-2 font-semibold">কর্মসূচি, পরামর্শ ও সিদ্ধান্ত</h2>
-              <p className="mb-2 text-xs text-slate-500">সম্পাদনা করতে সংশ্লিষ্ট মাসের মাসিক রিপোর্টে যান।</p>
-              {data.notes.map((n) => (
-                <div key={`${n.year}-${n.month}`} className="mb-2 text-sm">
-                  <p className="font-medium">
-                    {BN_MONTHS[n.month - 1]} {toBnDigits(n.year)}
-                  </p>
-                  {(["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const).map((k) =>
-                    n.notes[k].map((x) => (
-                      <p key={x.id} className="text-slate-700">
-                        • {x.content}
-                      </p>
-                    )),
-                  )}
-                </div>
-              ))}
-            </Card>
-          )}
+          <NotesView ledger={ledger} notes={data.notes} multi />
         </>
       )}
     </div>

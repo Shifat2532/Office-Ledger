@@ -34,7 +34,7 @@ export async function renderReportXlsx(
   const ws = wb.addWorksheet("রিপোর্ট", { pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const groupHeader = opts.groupLevel === "ALL" ? "ইউনিট" : opts.groupLevel ? LEVEL_LABEL[opts.groupLevel] : "ইউনিট";
   const fixed = ["ক্রম", "আইডি", groupHeader, `${ledger}দের নাম`];
-  const tail = ["উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "এখনো নেওয়া হয়নি", "প্রযোজ্য", "মন্তব্য"];
+  const tail = ["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "মন্তব্য"];
   const nCols = fixed.length + m.sessions.length + tail.length;
 
   ws.addRow([`${ledger} কার্য বিবরণী — ${monthsLabel(m)}`]).font = { name: FONT, bold: true, size: 14 };
@@ -79,7 +79,7 @@ export async function renderReportXlsx(
     for (const r of g.rows) {
       serial++;
       const cells = r.cells.map((c) => TEXT[c === null ? "NA" : c]);
-      const row = ws.addRow([serial, r.code, g.label, r.name, ...cells, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, r.totals.unmarked, r.totals.total, commentText(m.sessions, r.comments)]);
+      const row = ws.addRow([serial, r.code, g.label, r.name, ...cells, r.totals.total, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, commentText(m.sessions, r.comments)]);
       for (let col = 1; col <= nCols; col++) row.getCell(col).style = col === nCols ? noteStyle : col > fixed.length ? centerStyle : textStyle;
     }
   }
@@ -143,6 +143,7 @@ export async function renderReportXlsx(
   const ns = wb.addWorksheet("কর্মসূচি-পরামর্শ-সিদ্ধান্ত");
   ns.columns = [
     { header: "মাস", key: "m", width: 16 },
+    { header: "প্রোগ্রাম", key: "p", width: 28 },
     { header: "ধরন", key: "k", width: 16 },
     { header: "ক্রম", key: "n", width: 6 },
     { header: "বিবরণ", key: "c", width: 90 },
@@ -150,7 +151,7 @@ export async function renderReportXlsx(
   const kindLabel = { KORMOSUCHI: "কর্মসূচি", PORAMORSHO: "পরামর্শ", SIDDHANTO: "সিদ্ধান্ত" } as const;
   for (const n of notes)
     for (const k of ["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const)
-      n.notes[k].forEach((x, i) => ns.addRow({ m: `${BN_MONTHS[n.month - 1]} ${n.year}`, k: kindLabel[k], n: i + 1, c: x.content }));
+      n.notes[k].forEach((x, i) => ns.addRow({ m: `${BN_MONTHS[n.month - 1]} ${n.year}`, p: x.source ?? "", k: kindLabel[k], n: i + 1, c: x.content }));
   ns.getRow(1).font = { bold: true };
 
   // ---------------- legend
