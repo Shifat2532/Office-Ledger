@@ -69,8 +69,8 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
   assert((await p.locator('[data-testid=report-meta]').textContent()).includes('প্রযোজ্য নয়'), 'not-applicable count shown separately from unmarked');
 
-  // কর্মসূচি / পরামর্শ / সিদ্ধান্ত: written with the programme on the attendance page,
-  // shown read-only in the monthly report (and in the preview / PDF below).
+  // কর্মসূচি / পরামর্শ / সিদ্ধান্ত are written with the programme on the attendance page.
+  // Saving there needs everyone marked: with people still unmarked it is refused, naming them.
   const s1Date = D > 1 ? first : today;
   await p.goto(base + `/ledger/sathi?programme=${prog.id}&date=${s1Date}`);
   await p.waitForSelector('[data-testid=take-notes]');
@@ -78,7 +78,15 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   await p.fill('[data-testid=take-note-PORAMORSHO]', 'সময়মতো উপস্থিত হতে হবে');
   await p.fill('[data-testid=take-note-SIDDHANTO]', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার');
   await p.click('[data-testid=take-save]');
-  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে');
+  await p.waitForSelector('[data-testid=take-missing]');
+  const missingText = await p.textContent('[data-testid=take-missing]');
+  const unmarkedNames = await p.locator('[data-testid=take-row]').evaluateAll((rows) => rows.filter((r) => !r.querySelector('[role=radio][aria-checked=true]')).map((r) => r.querySelector('[data-testid=take-name]').textContent));
+  assert(unmarkedNames.length > 0 && unmarkedNames.slice(0, 5).every((n) => missingText.includes(n)) && missingText.includes('বাকি'), `save refused while people are unmarked, naming them (${missingText})`);
+  assert(await p.locator('[data-testid=take-save]').isEnabled(), 'nothing was saved (still unsaved)');
+  const savedNotes = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${prog.id}&date=${s1Date}`)).json();
+  assert(!JSON.stringify(savedNotes.notes).includes('সময়মতো উপস্থিত হতে হবে'), 'blocked save stored nothing');
+  // The notes themselves (for the Excel file below), written through the same API.
+  await p.request.post(base + '/api/ledgers/sathi/take', { headers: { origin: base }, data: { programmeId: prog.id, heldOn: s1Date, notes: { KORMOSUCHI: 'মাসিক সাথী বৈঠক নিয়মিত আয়োজন\nসাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ', PORAMORSHO: 'সময়মতো উপস্থিত হতে হবে', SIDDHANTO: 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার' } } });
   await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
   assert((await p.locator('[data-testid^=notes-]').count()) === 0 && !(await p.locator('main').textContent()).includes('সময়মতো উপস্থিত হতে হবে'), 'কর্মসূচি / পরামর্শ / সিদ্ধান্ত not shown on the report page (they stay in the PDF below)');
   assert((await p.locator('[data-testid=matrix] tbody tr').count()) === NAMES.length, 'whole ledger in the table');
@@ -93,9 +101,10 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   const h1 = await frame.locator('h1').textContent();
   assert(h1.startsWith('সাথী কার্য বিবরণী'), `preview shows the printable report (${h1})`);
   const body = await frame.locator('body').textContent();
-  for (const s of ['শাখার নামঃ রেডিয়্যান্ট একাডেমি', `মাসের নামঃ ${MONTHS[M - 1]}`, 'প্রোগ্রামের তারিখঃ', 'মোট উপস্থিতিঃ', 'সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার', 'সিভিল']) {
+  for (const s of ['শাখার নামঃ রেডিয়্যান্ট একাডেমি', `মাসের নামঃ ${MONTHS[M - 1]}`, 'প্রোগ্রামের তারিখঃ', 'মোট উপস্থিতিঃ', 'সিভিল']) {
     assert(body.includes(s), `preview contains "${s}"`);
   }
+  assert(!body.includes('সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ') && !body.includes('পরবর্তী বৈঠক মাসের প্রথম শুক্রবার') && !body.includes('কর্মসূচিঃ'), 'PDF preview: no কর্মসূচি / পরামর্শ / সিদ্ধান্ত');
   await p.waitForTimeout(500);
   await p.screenshot({ path: S + 'p5-preview.png' });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('a:has-text("PDF ডাউনলোড")')]);
@@ -107,12 +116,22 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
     const fonts = execFileSync('pdffonts', [pdfPath]).toString();
     assert(/Kalpurush/.test(fonts) && fonts.split('\n').filter((l) => l.includes('Kalpurush')).every((l) => / yes /.test(l)), 'Bangla font (Kalpurush) embedded in PDF');
     const text = execFileSync('pdftotext', [pdfPath, '-']).toString().replace(/\s+/g, '');
-    for (const n of ['আব্দুল্লাহআলমাহমুদ', 'শেখসাব্বিরহোসেন', 'বদরুদ্দিনতাসনিম', 'মোঃআমিমুলইহসান', 'সাপ্তাহিককুরআনক্লাসওপ্রশিক্ষণ']) assert(text.includes(n), `PDF text has correct Unicode for "${n}"`);
+    for (const n of ['আব্দুল্লাহআলমাহমুদ', 'শেখসাব্বিরহোসেন', 'বদরুদ্দিনতাসনিম', 'মোঃআমিমুলইহসান']) assert(text.includes(n), `PDF text has correct Unicode for "${n}"`);
     execFileSync('pdftoppm', ['-png', '-r', '90', '-f', '1', '-l', '1', pdfPath, S + 'p5-monthly-pdf']);
   }
 
   // ---- Excel
-  const [xl] = await Promise.all([p.waitForEvent('download'), p.click('a[href*="format=xlsx"]')]);
+  // The download shows it is working (spinner + toast) until the file arrives.
+  await p.route('**/format=xlsx*', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  const xlDownload = p.waitForEvent('download');
+  await p.click('a[href*="format=xlsx"]');
+  await p.waitForSelector('a[href*="format=xlsx"][aria-busy=true] .animate-spin');
+  assert((await p.locator('a[href*="format=xlsx"]').textContent()).includes('তৈরি হচ্ছে'), 'Excel button shows "তৈরি হচ্ছে…" with a spinner');
+  assert(await p.locator('text=Excel তৈরি হচ্ছে').count() >= 1, 'a "তৈরি হচ্ছে" message is shown while waiting');
+  await p.screenshot({ path: S + 'p5-downloading.png' });
+  const xl = await xlDownload;
+  await p.waitForSelector('a[href*="format=xlsx"][aria-busy=false]');
+  await p.unroute('**/format=xlsx*');
   const xlPath = S + 'p5-monthly.xlsx';
   await xl.saveAs(xlPath);
   const wb = new ExcelJS.Workbook();
@@ -120,6 +139,9 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   const ws = wb.getWorksheet('রিপোর্ট');
   assert(!!ws.autoFilter && ws.views[0].state === 'frozen', 'Excel has AutoFilter and frozen header');
   assert(wb.worksheets.map((w) => w.name).join('|') === 'রিপোর্ট|সারসংক্ষেপ|কর্মসূচি-পরামর্শ-সিদ্ধান্ত|সংকেত', 'Excel sheets: report, summary, notes, legend');
+  const notesSheet = [];
+  wb.getWorksheet('কর্মসূচি-পরামর্শ-সিদ্ধান্ত').eachRow((r) => notesSheet.push(r.values.join(' ')));
+  assert(notesSheet.join(' ').includes('সময়মতো উপস্থিত হতে হবে'), 'Excel still has কর্মসূচি / পরামর্শ / সিদ্ধান্ত');
 
   // ---- multi-month report
   await p.goto(base + '/ledger/sathi/report'); await p.waitForLoadState('networkidle');

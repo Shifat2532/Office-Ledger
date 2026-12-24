@@ -422,7 +422,7 @@ function duplicateError(candidates: DuplicateCandidate[]) {
 export async function createMember(ctx: LedgerCtx, ledger: LedgerType, input: unknown) {
   assertLedgerAllowed(ctx, ledger);
   const data = parse(createMemberSchema, input);
-  assertNotFuture(data.joiningDate, "যোগদানের তারিখ");
+  assertNotFuture(data.joiningDate, "শপথের তারিখ");
   return db.$transaction(async (tx) => {
     const tree = await loadUnitTree(tx, ctx, ledger);
     requireActiveUnit(tree, data.orgUnitId, ledger);
@@ -480,7 +480,7 @@ export async function validateNewRows(
       continue;
     }
     try {
-      assertNotFuture(r.data.joiningDate, "যোগদানের তারিখ");
+      assertNotFuture(r.data.joiningDate, "শপথের তারিখ");
       await assertNoHistoryImpact(tx, { accountId: ctx.accountId, ledgerType: ledger, unitIds: [u.id], from: r.data.joiningDate, to: null });
     } catch (e) {
       errors.push({ row, field: "joiningDate", message: (e as Error).message });
@@ -562,15 +562,15 @@ export async function updateMember(ctx: LedgerCtx, memberId: string, input: unkn
 }
 
 async function changeJoiningDate(tx: Tx, ctx: LedgerCtx, m: MemberRow, next: string) {
-  if (m.status !== "ACTIVE") throw new AppError("CONFLICT", "নিষ্ক্রিয় রেকর্ডের যোগদানের তারিখ পরিবর্তন করা যায় না");
-  assertNotFuture(next, "যোগদানের তারিখ");
+  if (m.status !== "ACTIVE") throw new AppError("CONFLICT", "নিষ্ক্রিয় রেকর্ডের শপথের তারিখ পরিবর্তন করা যায় না");
+  assertNotFuture(next, "শপথের তারিখ");
   const prev = toISODate(m.joiningDate);
   const first = m.assignments[m.assignments.length - 1]!;
   if (first.effectiveTo && next > toISODate(first.effectiveTo)) {
-    throw new AppError("CONFLICT", "যোগদানের তারিখ প্রথম ইউনিট পরিবর্তনের তারিখের পরে হতে পারে না");
+    throw new AppError("CONFLICT", "শপথের তারিখ প্রথম ইউনিট পরিবর্তনের তারিখের পরে হতে পারে না");
   }
   if (m.promotedFromId) {
-    throw new AppError("CONFLICT", "স্তর পরিবর্তনের মাধ্যমে তৈরি রেকর্ডের যোগদানের তারিখ পরিবর্তন করা যায় না");
+    throw new AppError("CONFLICT", "স্তর পরিবর্তনের মাধ্যমে তৈরি রেকর্ডের শপথের তারিখ পরিবর্তন করা যায় না");
   }
   const prevMembership = await tx.member.findFirst({
     where: { personId: m.personId, id: { not: m.id }, leftDate: { gte: toDate(next) } },
@@ -693,7 +693,7 @@ async function closeMembership(tx: Tx, ctx: LedgerCtx, m: MemberRow, effectiveDa
   const joining = toISODate(m.joiningDate);
   const cur = m.assignments[0]!;
   if (effectiveDate <= toISODate(cur.effectiveFrom) || effectiveDate <= joining) {
-    throw new AppError("VALIDATION", `${m.person.name}: কার্যকর তারিখ যোগদান/সর্বশেষ ইউনিট পরিবর্তনের তারিখের পরে হতে হবে`);
+    throw new AppError("VALIDATION", `${m.person.name}: কার্যকর তারিখ শপথ/সর্বশেষ ইউনিট পরিবর্তনের তারিখের পরে হতে হবে`);
   }
   await assertNoHistoryImpact(tx, {
     accountId: ctx.accountId,
@@ -742,7 +742,7 @@ export async function bulkDeactivate(ctx: LedgerCtx, input: unknown) {
 /** Starts a new membership in the same ledger for an inactive person. History is kept. */
 export async function reactivateMember(ctx: LedgerCtx, memberId: string, input: unknown) {
   const { orgUnitId, joiningDate } = parse(reactivateSchema, input);
-  assertNotFuture(joiningDate, "যোগদানের তারিখ");
+  assertNotFuture(joiningDate, "শপথের তারিখ");
   return db.$transaction(async (tx) => {
     const tree = await loadUnitTree(tx, ctx);
     const m = await getMemberInScope(tx, ctx, tree, memberId, true);

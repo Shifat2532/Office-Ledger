@@ -157,7 +157,7 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     expect(values).toContain(text);
   });
 
-  it("কর্মসূচি / পরামর্শ / সিদ্ধান্ত: saved with the programme (one item per line), reopened, audited, in every report", async () => {
+  it("কর্মসূচি / পরামর্শ / সিদ্ধান্ত: saved with the programme (one item per line), reopened, audited, in Excel (not in the PDF)", async () => {
     const { a, ids, p } = await setup();
     // Notes may be saved alone (no marks): the session is created then.
     const r1 = await takeAttendance(a.ctx, "SATHI", {
@@ -205,10 +205,11 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
       [`${dm} সাপ্তাহিক বৈঠক`, "<i>দাওয়াতি কাজ</i>"],
     ]);
     const html = (await generateReport(a.ctx, "SATHI", "monthly", "html", q)).body as string;
-    expect(html).toContain(`<b>${dm} সাপ্তাহিক বৈঠকঃ </b>সাপ্তাহিক কুরআন ক্লাস`);
-    expect(html).toContain("&lt;i&gt;দাওয়াতি কাজ&lt;/i&gt;");
-    expect(html).not.toContain("<i>দাওয়াতি");
-    expect(html).toContain("সময়মতো আসুন");
+    // Not printed in the PDF / print document (only the attendance table); kept in Excel below.
+    expect(html).not.toContain("সাপ্তাহিক কুরআন ক্লাস");
+    expect(html).not.toContain("দাওয়াতি");
+    expect(html).not.toContain("সময়মতো আসুন");
+    void dm;
     const x = await generateReport(a.ctx, "SATHI", "monthly", "xlsx", q);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(x.body as unknown as ExcelJS.Buffer);

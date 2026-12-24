@@ -79,20 +79,6 @@ export function yearsLabel(m: Matrix) {
 
 const dm = (iso: string) => toBnDigits(`${iso.slice(8)}/${iso.slice(5, 7)}`);
 
-const KIND_TITLE: Record<keyof NotesByKind, string> = { KORMOSUCHI: "কর্মসূচিঃ", PORAMORSHO: "পরামর্শসমূহঃ", SIDDHANTO: "সিদ্ধান্তসমূহঃ" };
-
-function notesHtml(notes: { year: number; month: number; notes: NotesByKind }[], multi: boolean) {
-  const blocks = (["KORMOSUCHI", "PORAMORSHO", "SIDDHANTO"] as const).map((k) => {
-    // A programme's own note names its date + programme; an older month-wide note names its month (multi-month only).
-    const items = notes.flatMap((n) => n.notes[k].map((x) => ({ ...x, label: x.source ? `${x.source}ঃ ` : multi ? `${BN_MONTHS[n.month - 1]}: ` : "" })));
-    const list = items.length
-      ? items.map((x, i) => `<li><span class="num">${toBnDigits(i + 1)}।</span> ${x.label ? `<b>${esc(x.label)}</b>` : ""}${esc(x.content)}</li>`).join("")
-      : `<li class="empty">—</li>`;
-    return `<section class="note"><h3>${KIND_TITLE[k]}</h3><ol>${list}</ol></section>`;
-  });
-  return blocks.join("");
-}
-
 /**
  * Programme columns per printed table on A4 portrait; wider reports are split into
  * consecutive tables. The last table also carries the totals and মন্তব্য, so it
@@ -128,7 +114,8 @@ export function columnChunks(n: number): number[][] {
 
 export function renderReportHtml(
   m: Matrix,
-  notes: { year: number; month: number; notes: NotesByKind }[],
+  // কর্মসূচি / পরামর্শ / সিদ্ধান্ত are not printed (only the attendance table); kept for callers.
+  _notes: { year: number; month: number; notes: NotesByKind }[],
   opts: { groupLevel: GroupLevel; generatedAt: Date; kind: "monthly" | "multi" },
 ): string {
   const ledger = LEDGER_LABEL[m.ledger];
@@ -237,12 +224,6 @@ table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-br
 .legend i { margin: 0 3px 0 2px; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .u { color: #94a3b8; } .na { color: #cbd5e1; } .f { color: #cbd5e1; }
-.note h3 { font-size: 11pt; text-decoration: underline; margin: 10px 0 4px; font-weight: 700; }
-.note ol { list-style: none; margin: 0; padding: 0; }
-.note li { margin: 2px 0 6px; }
-.note .num { display: inline-block; min-width: 1.6em; }
-.note .empty { color: #999; }
-.notes-below { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; break-inside: avoid; }
 .summary { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 9pt; margin: 6px 0; break-inside: avoid; }
 .legend { font-size: 8.5pt; color: #333; margin: 4px 0; break-inside: avoid; }
 .legend span { margin-right: 12px; }
@@ -266,8 +247,7 @@ ${filters ? `<div class="filters">${filters}</div>` : ""}
 <span>মোট প্রযোজ্য: <b>${toBnDigits(s.total)}</b></span>
 <span>প্রযোজ্য নয়: <b>${toBnDigits(s.notApplicable)}</b></span>
 </div>
-<div class="legend"><b>সংকেত:</b> <span><i class="p"></i> উপস্থিত</span><span><i class="p"></i><i class="dot"></i> দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য)</span><span><i class="v"></i> ছুটিতে</span><span><i class="a"></i> ছুটি ছাড়া অনুপস্থিত</span><span>· = এখনো নেওয়া হয়নি</span><span>— = প্রযোজ্য নয় (যোগদানের আগে/অন্য ইউনিটে)</span></div>
-<div class="notes-below">${notesHtml(notes, multi)}</div>
+<div class="legend"><b>সংকেত:</b> <span><i class="p"></i> উপস্থিত</span><span><i class="p"></i><i class="dot"></i> দেরিতে উপস্থিত (উপস্থিতের মধ্যে গণ্য)</span><span><i class="v"></i> ছুটিতে</span><span><i class="a"></i> ছুটি ছাড়া অনুপস্থিত</span><span>· = এখনো নেওয়া হয়নি</span><span>— = প্রযোজ্য নয় (শপথের আগে/অন্য ইউনিটে)</span></div>
 <div class="foot">প্রস্তুত: ${esc(stamp)} · অফিস লেজার</div>
 </body></html>`;
 }

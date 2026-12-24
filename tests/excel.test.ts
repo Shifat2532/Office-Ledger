@@ -59,7 +59,7 @@ describe("Excel template & export", () => {
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(["নির্দেশনা", "জনশক্তি", "ইউনিট তালিকা"]);
     const header = (wb.getWorksheet("জনশক্তি")!.getRow(1).values as unknown[]).filter(Boolean);
-    expect(header).toEqual(["নাম *", "সাংগঠনিক ইউনিট *", "যোগদানের তারিখ *"]); // nothing else
+    expect(header).toEqual(["নাম *", "সাংগঠনিক ইউনিট *", "শপথের তারিখ *"]); // nothing else
     const units = wb.getWorksheet("ইউনিট তালিকা")!.getColumn(1).values.filter(Boolean).slice(1);
     expect(units).toContain("উত্তর থানা / ওয়ার্ড ১ / উপশাখা ক");
     expect(units[0]).toBe("রেডিয়্যান্ট একাডেমি");
@@ -78,7 +78,7 @@ describe("Excel template & export", () => {
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
     const ws = wb.getWorksheet("জনশক্তি")!;
     expect(ws.rowCount).toBe(3);
-    expect(ws.getRow(1).values).toEqual([undefined, "নাম *", "সাংগঠনিক ইউনিট *", "যোগদানের তারিখ *"]);
+    expect(ws.getRow(1).values).toEqual([undefined, "নাম *", "সাংগঠনিক ইউনিট *", "শপথের তারিখ *"]);
     expect(ws.getRow(2).getCell(1).value).toBe("রফিক");
     expect(ws.getRow(2).getCell(2).value).toBe("উত্তর থানা / ওয়ার্ড ১");
 
@@ -121,7 +121,7 @@ describe("Excel import preview", () => {
     expect(byRow.get(6)).toMatchObject({ kind: "NEW", status: "DUPLICATE", inFileDuplicates: [2] });
     const e7 = byRow.get(7)!;
     expect(e7.status).toBe("ERROR");
-    expect(e7.errors.map((e) => e.column).sort()).toEqual(["নাম", "মোবাইল", "যোগদানের তারিখ", "সাংগঠনিক ইউনিট"].sort());
+    expect(e7.errors.map((e) => e.column).sort()).toEqual(["নাম", "মোবাইল", "শপথের তারিখ", "সাংগঠনিক ইউনিট"].sort());
     expect(byRow.get(8)!.errors[0]!.column).toBe("আইডি");
     expect(byRow.get(9)!.errors.map((e) => e.column).sort()).toEqual(["আইডি", "ইউনিট পরিবর্তনের কার্যকর তারিখ"].sort());
     expect(byRow.get(10)!.errors[0]!.message).toContain("ভবিষ্যতের");
@@ -136,7 +136,7 @@ describe("Excel import preview", () => {
     expect((await err(createImportPreview(ctx, "SATHI", Buffer.from("name,unit\nx,y"), "a.csv"))).message).toContain(".xlsx");
     const noCols = await xlsx([["x"]], ["নাম"]);
     const e = await err(createImportPreview(ctx, "SATHI", noCols, "a.xlsx"));
-    expect((e.details as { missingColumns: string[] }).missingColumns).toEqual(["সাংগঠনিক ইউনিট", "যোগদানের তারিখ"]);
+    expect((e.details as { missingColumns: string[] }).missingColumns).toEqual(["সাংগঠনিক ইউনিট", "শপথের তারিখ"]);
     expect((await err(createImportPreview(ctx, "SATHI", await xlsx([]), "a.xlsx"))).message).toContain("কোনো তথ্য");
   });
 });
@@ -194,7 +194,7 @@ describe("Excel import confirm", () => {
     const p = await createImportPreview(ctx, "SATHI", buf, "x.xlsx");
     expect(p.rows.map((r) => r.status === "ERROR")).toEqual([true, true, false]);
     expect(p.rows[0]!.errors[0]!.column).toBe("ইউনিট পরিবর্তনের কার্যকর তারিখ"); // would contradict recorded attendance
-    expect(p.rows[1]!.errors.some((e) => e.message.includes("যোগদানের তারিখ পরিবর্তন করা যায় না"))).toBe(true);
+    expect(p.rows[1]!.errors.some((e) => e.message.includes("শপথের তারিখ পরিবর্তন করা যায় না"))).toBe(true);
     expect((await confirmImport(ctx, p.batchId, { skipErrorRows: true })).created).toBe(1); // earlier months are open
 
     // a valid name update leaves attendance byte-for-byte identical

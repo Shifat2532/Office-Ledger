@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
-import { todayISO } from "@/lib/dates";
+import { monthStartISO, todayISO } from "@/lib/dates";
 import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
 import { Alert, Button, Card, Input, Spinner } from "@/components/ui";
 import { DuplicateList, ledgerApi, ledgerPath, UnitSelect, useUnits, type DuplicateCandidate } from "@/components/ledger/shared";
@@ -16,7 +16,7 @@ type Row = { key: number; orgUnitId: string; name: string; mobile: string; depar
 type RowDup = { row: number; existing: DuplicateCandidate[]; inBatch: number[] };
 
 let seq = 0;
-const blank = (unit = "", date = todayISO()): Row => ({ key: ++seq, orgUnitId: unit, name: "", mobile: "", department: "", series: "", joiningDate: date });
+const blank = (unit = "", date = monthStartISO(todayISO())): Row => ({ key: ++seq, orgUnitId: unit, name: "", mobile: "", department: "", series: "", joiningDate: date });
 
 export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
   const router = useRouter();
@@ -42,8 +42,8 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
     setErrors(new Map());
     setDups(new Map());
     try {
-      // Only name and unit; everyone counts from the 1st of the current month (server default).
-      const payload = filled.map((r) => ({ orgUnitId: r.orgUnitId, name: r.name }));
+      // Name, unit and শপথের তারিখ: each person counts from their own oath date.
+      const payload = filled.map((r) => ({ orgUnitId: r.orgUnitId, name: r.name, joiningDate: r.joiningDate }));
       const res = await api<{ created: number }>(`${ledgerApi(ledger)}/members/bulk`, { body: { rows: payload, allowDuplicateRows: [...allow] } });
       toast.success(`${toBnDigits(res.created)} জন ${LEDGER_LABEL[ledger]} যুক্ত হয়েছে`);
       router.push(`${ledgerPath(ledger)}/members`);
@@ -66,7 +66,7 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">একসাথে অনেকজন {LEDGER_LABEL[ledger]} যুক্ত করুন</h1>
-        <p className="text-sm text-slate-500">খালি সারি উপেক্ষা করা হবে। নতুন সারি আগের সারির ইউনিট নিয়ে তৈরি হয়। সবার হিসাব চলতি মাস থেকে শুরু হবে।</p>
+        <p className="text-sm text-slate-500">খালি সারি উপেক্ষা করা হবে। নতুন সারি আগের সারির ইউনিট ও শপথের তারিখ নিয়ে তৈরি হয়। প্রত্যেকের প্রোগ্রামের হিসাব তাঁর শপথের তারিখ থেকে শুরু হবে।</p>
       </div>
       {message && <Alert tone={dups.size ? "amber" : "rose"}>{message}</Alert>}
       <div className="space-y-3">
@@ -81,9 +81,13 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
                   <Trash2 className="size-4" />
                 </button>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <Input aria-label={`সারি ${i + 1} নাম`} placeholder="নাম *" value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} invalid={!!err("name")} />
                 <UnitSelect units={units} value={r.orgUnitId} onChange={(v) => update(r.key, { orgUnitId: v })} invalid={!!err("orgUnitId")} />
+                <label className="flex items-center gap-2 text-sm text-slate-600">
+                  <span className="shrink-0">শপথের তারিখ</span>
+                  <Input type="date" aria-label={`সারি ${i + 1} শপথের তারিখ`} max={todayISO()} value={r.joiningDate} onChange={(e) => update(r.key, { joiningDate: e.target.value })} invalid={!!err("joiningDate")} />
+                </label>
               </div>
               {["orgUnitId", "name", "mobile", "joiningDate"].map((f) => err(f) && <p key={f} className="mt-1 text-xs text-rose-600">{err(f)}</p>)}
               {d && (

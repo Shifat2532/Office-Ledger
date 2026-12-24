@@ -41,14 +41,14 @@ export const createMemberSchema = z.object({
   orgUnitId: z.string({ required_error: "ইউনিট নির্বাচন করুন" }).uuid("ইউনিট নির্বাচন করুন"),
   ...personFields,
   // Optional: without a date the person counts from the 1st of the current month.
-  joiningDate: z.preprocess((v) => (v == null || (typeof v === "string" && !v.trim()) ? undefined : v), isoDate("যোগদানের তারিখ দিন").default(defaultJoiningDate)),
+  joiningDate: z.preprocess((v) => (v == null || (typeof v === "string" && !v.trim()) ? undefined : v), isoDate("শপথের তারিখ দিন").default(defaultJoiningDate)),
   allowDuplicate: z.boolean().optional().default(false),
 });
 export type CreateMemberInput = z.input<typeof createMemberSchema>;
 
 export const updateMemberSchema = z.object({
   ...personFields,
-  joiningDate: isoDate("যোগদানের তারিখ দিন").optional(),
+  joiningDate: isoDate("শপথের তারিখ দিন").optional(),
   allowDuplicate: z.boolean().optional().default(false),
 });
 

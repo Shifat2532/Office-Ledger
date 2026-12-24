@@ -20,7 +20,7 @@ import { z } from "zod";
 export type ColKey = "code" | "name" | "unit" | "mobile" | "department" | "series" | "joiningDate" | "transferDate" | "status";
 
 /**
- * Template and export show only নাম, ইউনিট and যোগদানের তারিখ (`visible`). The other
+ * Template and export show only নাম, ইউনিট and শপথের তারিখ (`visible`). The other
  * columns are still understood when a file made by an older version is uploaded.
  */
 export const COLUMNS: { key: ColKey; header: string; aliases: string[]; width: number; required?: boolean; importable: boolean; visible?: boolean }[] = [
@@ -30,7 +30,7 @@ export const COLUMNS: { key: ColKey; header: string; aliases: string[]; width: n
   { key: "mobile", header: "মোবাইল", aliases: ["mobile", "phone"], width: 16, importable: true },
   { key: "department", header: "Department", aliases: ["ডিপার্টমেন্ট", "বিভাগ"], width: 18, importable: true },
   { key: "series", header: "Series", aliases: ["সিরিজ"], width: 12, importable: true },
-  { key: "joiningDate", header: "যোগদানের তারিখ", aliases: ["joining date", "যোগদানের তারিখ *"], width: 18, required: true, importable: true, visible: true },
+  { key: "joiningDate", header: "শপথের তারিখ", aliases: ["joining date", "oath date", "শপথের তারিখ *", "যোগদানের তারিখ", "যোগদানের তারিখ *"], width: 18, required: true, importable: true, visible: true },
   { key: "transferDate", header: "ইউনিট পরিবর্তনের কার্যকর তারিখ", aliases: ["transfer date", "effective date"], width: 22, importable: true },
   { key: "status", header: "অবস্থা", aliases: ["status"], width: 12, importable: false },
 ];
@@ -84,7 +84,7 @@ function addInstructions(wb: ExcelJS.Workbook, ledger: LedgerType) {
   const lines = [
     `${LEDGER_TITLE[ledger]} লেজার — Excel Import নির্দেশনা`,
     "",
-    `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের নাম, ইউনিট ও যোগদানের তারিখ দিন।`,
+    `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের নাম, ইউনিট ও শপথের তারিখ দিন।`,
     `২. 'সাংগঠনিক ইউনিট' ঘরে '${UNITS_SHEET}' শিটের নাম হুবহু লিখুন বা ড্রপডাউন থেকে বাছাই করুন।`,
     "৩. তারিখ YYYY-MM-DD (যেমন 2026-09-15) অথবা DD/MM/YYYY ফরম্যাটে দিন।",
     "৪. Import শুধু নতুন জনশক্তি যোগ করে। কারও তথ্য বদলাতে অ্যাপে তাঁর পাতা ব্যবহার করুন।",
@@ -295,9 +295,9 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
     }
 
     const joining = values.joiningDate ? parseDateCell(values.joiningDate) : null;
-    if (!values.joiningDate) errAt("joiningDate", "যোগদানের তারিখ আবশ্যক");
+    if (!values.joiningDate) errAt("joiningDate", "শপথের তারিখ আবশ্যক");
     else if (!joining) errAt("joiningDate", "তারিখ বোঝা যায়নি (YYYY-MM-DD দিন)");
-    else if (joining > today) errAt("joiningDate", "যোগদানের তারিখ ভবিষ্যতের হতে পারে না");
+    else if (joining > today) errAt("joiningDate", "শপথের তারিখ ভবিষ্যতের হতে পারে না");
 
     const transferDate = values.transferDate ? parseDateCell(values.transferDate) : null;
     if (values.transferDate && !transferDate) errAt("transferDate", "তারিখ বোঝা যায়নি (YYYY-MM-DD দিন)");
@@ -316,7 +316,7 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
         continue;
       }
       if (joining && joining !== toISODate(m.joiningDate)) {
-        errAt("joiningDate", "Import-এর মাধ্যমে যোগদানের তারিখ পরিবর্তন করা যায় না (ইতিহাস সুরক্ষা)। সদস্যের পাতা থেকে সংশোধন করুন।");
+        errAt("joiningDate", "Import-এর মাধ্যমে শপথের তারিখ পরিবর্তন করা যায় না (ইতিহাস সুরক্ষা)। সদস্যের পাতা থেকে সংশোধন করুন।");
       }
       let transfer: { orgUnitId: string; effectiveDate: string } | undefined;
       if (unitId && unitId !== curUnit) {

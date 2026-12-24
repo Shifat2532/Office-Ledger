@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DownloadLink } from "@/components/ledger/download-link";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, FileDown, FileSpreadsheet, Loader2, Printer } from "lucide-react";
@@ -29,9 +30,9 @@ export function ReportPreview({ ledger }: { ledger: LedgerKey }) {
           <ArrowLeft className="size-4" /> রিপোর্টে ফিরে যান
         </Link>
         <div className="flex flex-wrap gap-2">
-          <a href={`${src}&format=pdf`} className={`${btn} bg-brand-700 text-white hover:bg-brand-800`}>
+          <DownloadLink href={`${src}&format=pdf`} label="PDF" className={`${btn} bg-brand-700 text-white hover:bg-brand-800`}>
             <FileDown className="size-4" /> PDF ডাউনলোড
-          </a>
+          </DownloadLink>
           <a
             href={`${src}&format=print`}
             target="_blank"
@@ -41,9 +42,9 @@ export function ReportPreview({ ledger }: { ledger: LedgerKey }) {
           >
             <Printer className="size-4" /> প্রিন্ট / PDF হিসেবে সেভ
           </a>
-          <a href={`${src}&format=xlsx`} className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+          <DownloadLink href={`${src}&format=xlsx`} label="Excel" className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
             <FileSpreadsheet className="size-4" /> Excel
-          </a>
+          </DownloadLink>
         </div>
       </div>
       <p className="text-sm text-slate-500">

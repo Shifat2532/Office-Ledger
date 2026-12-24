@@ -101,7 +101,7 @@ export function MemberDetail({ ledger, id, scopeLevel }: { ledger: LedgerKey; id
         </div>
         <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <Info label="ইউনিট" value={m.unitPath} />
-          <Info label="যোগদানের তারিখ" value={formatBnDate(m.joiningDate)} />
+          <Info label="শপথের তারিখ" value={formatBnDate(m.joiningDate)} />
           {/* Older records may still carry these; new entries only have name + unit. */}
           {h.person.mobile && <Info label="মোবাইল" value={h.person.mobile} />}
           {h.person.department && <Info label="Department" value={h.person.department} />}

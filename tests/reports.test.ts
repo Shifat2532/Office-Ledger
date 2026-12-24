@@ -175,15 +175,37 @@ describe("report notes (কর্মসূচি / পরামর্শ / স�
   });
 });
 
+describe("শপথের তারিখ", () => {
+  it("a person's programmes count from their oath date; earlier ones are not counted for them", async () => {
+    const { ctx, accountId, u, add, s1 } = await setup();
+    const before = await insertSession(accountId, u.root, addDaysISO(TODAY, -3)); // before the oath
+    const sworn = await add("নতুন শপথ নেওয়া সাথী", u.w1, addDaysISO(TODAY, -1));
+    const prev = monthStartISO(addDaysISO(TODAY, -3));
+    const periods = [...new Set([prev, monthStartISO(TODAY)])].map((d) => makePeriod(Number(d.slice(0, 4)), Number(d.slice(5, 7))));
+    const r = await buildMatrix(ctx, "SATHI", { periods });
+    const col = (id: string) => r.sessions.findIndex((s) => s.id === id);
+    const row = r.rows.find((x) => x.memberIds.includes(sworn.id))!;
+    expect(row.cells[col(before.id)]).toBeNull(); // "—": before the oath, not counted
+    expect(row.cells[col(s1.id)]).toBe("U"); // after the oath: counted (not yet marked)
+    const applicable = r.sessions.filter((s) => s.heldOn >= addDaysISO(TODAY, -1)).length;
+    expect(row.totals.total).toBe(applicable); // মোট প্রোগ্রাম = programmes from the oath date only
+    const old = r.rows.find((x) => x.name === "আব্দুল্লাহ আল মাহমুদ")!;
+    expect(old.cells[col(before.id)]).not.toBeNull(); // someone sworn in earlier does count it
+  });
+});
+
 describe("rendering: HTML preview, PDF and Excel", () => {
   it("HTML follows the paper layout and escapes user text", async () => {
-    const { ctx } = await setup();
-    await addNote(ctx, "SATHI", { year: Y, month: M, kind: "SIDDHANTO", content: '<script>alert("x")</script> সিদ্ধান্ত' });
+    const { ctx, add, u } = await setup();
+    await add('<script>alert("x")</script> সাথী', u.w1);
+    await addNote(ctx, "SATHI", { year: Y, month: M, kind: "SIDDHANTO", content: "পরের বৈঠক শুক্রবার" });
     const r = await generateReport(ctx, "SATHI", "monthly", "html", { year: String(Y), month: String(M) });
     const html = r.body as string;
-    for (const s of ["সাথী কার্য বিবরণী-", "শাখার নামঃ রেডিয়্যান্ট একাডেমি", "মাসের নামঃ", "মোট সাথী সংখ্যাঃ ৩ জন", "প্রোগ্রামের তারিখঃ", "মোট উপস্থিতিঃ", "কর্মসূচিঃ", "পরামর্শসমূহঃ", "সিদ্ধান্তসমূহঃ", "ওয়ার্ড ১<br><span class=\"cnt\">(২)</span>", "সংকেত"]) {
+    for (const s of ["সাথী কার্য বিবরণী-", "শাখার নামঃ রেডিয়্যান্ট একাডেমি", "মাসের নামঃ", "মোট সাথী সংখ্যাঃ ৪ জন", "প্রোগ্রামের তারিখঃ", "মোট উপস্থিতিঃ", "ওয়ার্ড ১<br><span class=\"cnt\">(৩)</span>", "সংকেত"]) {
       expect(html).toContain(s);
     }
+    // কর্মসূচি / পরামর্শ / সিদ্ধান্ত are not printed: only the attendance table.
+    for (const s of ["কর্মসূচিঃ", "পরামর্শসমূহঃ", "সিদ্ধান্তসমূহঃ", "পরের বৈঠক শুক্রবার"]) expect(html).not.toContain(s);
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("@font-face");
@@ -208,9 +230,10 @@ describe("rendering: HTML preview, PDF and Excel", () => {
       expect(fonts).toMatch(/TimesNewRoman|LiberationSerif|Tinos/); // English: Times New Roman or its metric twin
       // pdftotext inserts spaces between Indic glyph clusters, so compare without whitespace.
       const text = execFileSync("pdftotext", [file, "-"]).toString().replace(/\s+/g, "");
-      for (const s of ["সাথী কার্য বিবরণী", "শাখার নামঃ রেডিয়্যান্ট একাডেমি", "প্রোগ্রামের তারিখঃ", "আব্দুল্লাহ আল মাহমুদ", "মুশফিকুর রহমান", "শেখ সাব্বির হোসেন", "সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ", "পরামর্শসমূহঃ"]) {
+      for (const s of ["সাথী কার্য বিবরণী", "শাখার নামঃ রেডিয়্যান্ট একাডেমি", "প্রোগ্রামের তারিখঃ", "আব্দুল্লাহ আল মাহমুদ", "মুশফিকুর রহমান", "শেখ সাব্বির হোসেন"]) {
         expect(text).toContain(s.replace(/\s+/g, ""));
       }
+      expect(text).not.toContain("সাপ্তাহিককুরআনক্লাসওপ্রশিক্ষণ"); // notes are not printed
       execFileSync("pdftoppm", ["-png", "-r", "70", "-f", "1", "-l", "1", file, `${OUT}/report-monthly`]);
     }
     expect(await db.auditLog.count({ where: { action: "report.export" } })).toBe(1);

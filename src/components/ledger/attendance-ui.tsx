@@ -108,7 +108,7 @@ export function Legend() {
         <span className="rounded bg-slate-100 px-1.5 font-semibold text-slate-500">·</span> এখনো নেওয়া হয়নি
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="px-1.5 text-slate-400">—</span> প্রযোজ্য নয় (যোগদানের আগে/অন্য ইউনিট)
+        <span className="px-1.5 text-slate-400">—</span> প্রযোজ্য নয় (শপথের আগে/অন্য ইউনিট)
       </span>
     </div>
   );

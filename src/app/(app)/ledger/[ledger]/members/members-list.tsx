@@ -13,6 +13,7 @@ import { LEDGER_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels
 import { Button, Card, Input, Select, Spinner } from "@/components/ui";
 import { ledgerApi, ledgerPath, StatusBadge, useUnits, type Member } from "@/components/ledger/shared";
 import { BulkEditDialog, DeactivateDialog, MemberFormDialog, TransferDialog } from "@/components/ledger/member-dialogs";
+import { DownloadLink } from "@/components/ledger/download-link";
 
 type ListResult = { items: Member[]; total: number; page: number; pageSize: number };
 type Dialog = { kind: "add" } | { kind: "edit"; member: Member } | { kind: "bulkEdit" } | { kind: "bulkTransfer" } | { kind: "bulkDeactivate" } | null;
@@ -228,7 +229,7 @@ export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLeve
                     <th className="px-2 py-2.5">ক্রম</th>
                     <th className="px-2 py-2.5">নাম</th>
                     <th className="px-2 py-2.5">ইউনিট</th>
-                    <th className="px-2 py-2.5">যোগদান</th>
+                    <th className="px-2 py-2.5">শপথ</th>
                     <th className="px-2 py-2.5 text-right">কার্যক্রম</th>
                   </tr>
                 </thead>
@@ -289,7 +290,7 @@ export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLeve
                     </div>
                     <p className="text-xs text-slate-500">{m.unitPath}</p>
                     <p className="text-xs text-slate-500">
-                      যোগদান {formatBnDate(m.joiningDate)}
+                      শপথ {formatBnDate(m.joiningDate)}
                     </p>
                   </div>
                 </li>
@@ -358,9 +359,9 @@ export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLeve
 function MenuLink({ href, icon, children, download }: { href: string; icon: React.ReactNode; children: React.ReactNode; download?: boolean }) {
   const cls = "flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100";
   return download ? (
-    <a href={href} className={cls} role="menuitem">
+    <DownloadLink href={href} label="Excel" className={cls} role="menuitem">
       {icon} {children}
-    </a>
+    </DownloadLink>
   ) : (
     <Link href={href} className={cls} role="menuitem">
       {icon} {children}

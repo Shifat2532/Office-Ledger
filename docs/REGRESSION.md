@@ -402,3 +402,28 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
   - Inactive people are reached through a "নিষ্ক্রিয় …দের দেখুন" link under the list, for example to reactivate them.
   - A unit opened from "ইউনিটভিত্তিক সংখ্যা" is named above the list, with a "সবাইকে দেখুন" link.
 - No database change.
+
+## Download progress, শপথের তারিখ, no notes in the PDF, complete attendance before saving
+
+- **Downloads** (report PDF / Excel, the preview's PDF / Excel, list Export / Template): the button shows a spinner and "তৈরি হচ্ছে…", and a "… তৈরি হচ্ছে, একটু অপেক্ষা করুন" toast stays until the file arrives. Errors are shown as a message. Without JavaScript the link still downloads.
+- **শপথের তারিখ** replaces "যোগদানের তারিখ" in the app, Excel (template, export, report legend) and messages. Same stored value (`joiningDate`); Excel files with the old "যোগদানের তারিখ" header still import.
+  - The add/edit form and bulk add now ask for it (default: the 1st of the current month).
+  - A person's programmes count from that date: earlier ones show "—" and are not in their "মোট প্রোগ্রাম". This was already the rule; there was just no field to enter the date. Unit test added.
+  - Moving the date past attendance already recorded for that person is refused, as before, so history is kept.
+- **PDF / print:** কর্মসূচি / পরামর্শ / সিদ্ধান্ত are no longer printed, for one month or several. They remain in the Excel file's own sheet.
+- **Attendance page:** saving is refused while anyone is unmarked.
+  - The message names them (up to five, then "ও আরও N জন"), the rows are highlighted and the page scrolls to the first one.
+  - A row leaves the list once it is marked. Nothing is stored until everyone is marked.
+- **PDF page limit (`PDF_MAX_PAGES`) — memory measured** with the production standalone server plus Chromium (PSS):
+
+  | PDF pages | Peak memory |
+  |---|---|
+  | 5 | ≈ 450 MB |
+  | 10 | ≈ 515–520 MB |
+  | 13 | ≈ 545 MB |
+  | 16 | ≈ 550–570 MB |
+
+  - After the first PDF, an idle Chromium stays at about 125–140 MB.
+  - Lighter Chromium flags (`--disable-gpu`, `--renderer-process-limit=1`) did not help, and `--single-process` hung.
+  - On a 512 MB host, 15 pages is above the limit, so the value is left to the operator.
+- No database change.

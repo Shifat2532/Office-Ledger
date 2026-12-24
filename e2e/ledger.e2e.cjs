@@ -43,8 +43,9 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   assert(m1.status() === 201, 'member created with permanent ID M-00001 (API)');
   await p.reload(); await p.waitForSelector('td >> text=আব্দুল্লাহ আল মাহমুদ');
   await p.click('button:has-text("নতুন সাথী")');
-  assert((await p.locator('#mf-mobile').count()) === 0 && (await p.locator('#mf-join').count()) === 0 && (await p.locator('#mf-dept').count()) === 0, 'add form has only name and unit');
-  assert((await p.textContent('[data-testid=join-month-note]')).includes('থেকে এই তালিকায় থাকবেন'), 'form says from which month the person counts');
+  assert((await p.locator('#mf-mobile').count()) === 0 && (await p.locator('#mf-dept').count()) === 0 && (await p.locator('#mf-date').count()) === 1, 'add form: name, unit and শপথের তারিখ');
+  assert((await p.textContent('[data-testid=join-month-note]')).includes('শপথের তারিখ থেকে'), 'form says the person counts from the oath date');
+  await p.screenshot({ path: S + 'add-form.png' });
 
   // ---- duplicate warning (same name in the same unit)
   await p.fill('#mf-name', 'আব্দুল্লাহ আল মাহমুদ');
@@ -80,7 +81,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await wb.xlsx.load(await tplResp.body());
   const ws = wb.getWorksheet('জনশক্তি');
   // The template has only নাম, সাংগঠনিক ইউনিট, যোগদানের তারিখ.
-  assert(JSON.stringify(ws.getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'যোগদানের তারিখ *']), 'template: only name, unit, joining date');
+  assert(JSON.stringify(ws.getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'শপথের তারিখ *']), 'template: only name, unit, joining date');
   for (let i = 1; i <= 30; i++) ws.addRow([`ইমপোর্ট সাথী ${i}`, i % 2 ? 'উত্তর থানা / মেকানিক্যাল' : 'দক্ষিণ থানা', '2026-03-01']);
   ws.addRow(['', 'ভুল ইউনিট', 'কাল']); // error row 32
   ws.addRow(['হাসানুল বান্না', 'উত্তর থানা / ইসিই', '2026-03-01']); // duplicate row 33
@@ -154,7 +155,7 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   const exPath = S + 'export.xlsx'; await dl.saveAs(exPath);
   const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.readFile(exPath);
   assert(wb2.getWorksheet('জনশক্তি').rowCount === 35, 'export has 34 members + header');
-  assert(JSON.stringify(wb2.getWorksheet('জনশক্তি').getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'যোগদানের তারিখ *']), 'export: only name, unit, joining date');
+  assert(JSON.stringify(wb2.getWorksheet('জনশক্তি').getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'শপথের তারিখ *']), 'export: only name, unit, joining date');
 
   // ---- member detail: promote to সদস্য, history kept
   // M-00001 was transferred today → same-day ledger change is correctly refused; verify the message

@@ -63,7 +63,20 @@ const [Y, M] = today.split('-').map(Number);
   await row(1).locator('[data-testid=mark-LEAVE]').click();
   await row(1).locator('[data-testid=mark-note]').fill('অসুস্থ');
   await row(2).locator('[data-testid=mark-ABSENT]').click();
+  // Saving with people still unmarked is refused and names them (rows 4 and 5 here).
+  await p.click('[data-testid=take-save]');
+  await p.waitForSelector('[data-testid=take-missing]');
+  const missing = await p.textContent('[data-testid=take-missing]');
+  const n3 = await row(3).locator('[data-testid=take-name]').textContent(), n4 = await row(4).locator('[data-testid=take-name]').textContent();
+  assert(missing.includes(n3) && missing.includes(n4) && missing.includes('বাকি') && !missing.includes(await row(0).locator('[data-testid=take-name]').textContent()), `save refused, naming the unmarked people (${missing})`);
+  assert((await row(3).getAttribute('data-missing')) === 'true' && (await row(3).locator('.bg-rose-50').count()) === 1 && (await row(0).getAttribute('data-missing')) === null, 'unmarked rows are highlighted');
+  const before = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${await p.inputValue('#ta-programme')}&date=${today}`)).json();
+  assert(before.rows.every((r) => !r.status), 'nothing was saved');
+  await row(3).locator('[data-testid=mark-PRESENT]').click();
+  assert(!(await p.textContent('[data-testid=take-missing]')).includes(n3), 'a marked person leaves the list');
+  await p.screenshot({ path: S + 'take-missing.png' });
   await p.click('[data-testid=rest-present]');
+  assert(await p.locator('[data-testid=take-missing]').count() === 0, 'message gone once everyone is marked');
   const summary = await p.textContent('[data-testid=take-summary]');
   assert(summary.includes('উপস্থিত ৩ (লেট ১)') && summary.includes('ছুটি ১') && summary.includes('অনুপস্থিত ১') && summary.includes('বাকি ০') && summary.includes('সংরক্ষণ করা হয়নি'), `summary counts (${summary.replace(/\s+/g, ' ')})`);
   await row(2).locator('[data-testid=mark-PRESENT]').click();
@@ -142,9 +155,9 @@ const [Y, M] = today.split('-').map(Number);
   const tp = await p.locator('[data-testid=row-programmes]').allTextContents();
   const pr = await p.locator('[data-testid=row-present]').allTextContents();
   assert(tp.every((t) => t.trim() === '১') && JSON.stringify(pr.map((t) => t.trim())) === JSON.stringify(['১', '০', '০', '১', '০']), `মোট প্রোগ্রাম ${tp.join(',')} · উপস্থিত ${pr.join(',')} (plain counts, no "১/১")`);
-  assert(await p.locator('[data-testid=report-notes]').count() === 0, 'report page does not list কর্মসূচি / পরামর্শ / সিদ্ধান্ত (they are in the PDF / print)');
+  assert(await p.locator('[data-testid=report-notes]').count() === 0, 'report page does not list কর্মসূচি / পরামর্শ / সিদ্ধান্ত');
   const html = await (await p.request.get(base + `/api/ledgers/sathi/reports/monthly?year=${Y}&month=${M}&format=html`)).text();
-  assert(html.includes('@page { size: A4 portrait;') && html.includes('সাপ্তাহিক বৈঠকঃ </b>সাপ্তাহিক কুরআন ক্লাস'), 'PDF / print document: A4 portrait with the notes');
+  assert(html.includes('@page { size: A4 portrait;') && !html.includes('সাপ্তাহিক কুরআন ক্লাস') && !html.includes('কর্মসূচিঃ'), 'PDF / print document: A4 portrait, without কর্মসূচি / পরামর্শ / সিদ্ধান্ত');
   await p.screenshot({ path: S + 'take-monthly-comments.png', fullPage: true });
   await p.goto(base + '/ledger/sathi');
   await p.waitForSelector('#ta-month');
@@ -163,8 +176,11 @@ const [Y, M] = today.split('-').map(Number);
   assert(nextFirst > today && await p.inputValue('#ta-date') === nextFirst, 'next month is offered first');
   await p.waitForSelector('[data-testid=take-row]');
   await p.locator('[data-testid=take-row]').first().locator('[data-testid=mark-PRESENT]').click();
-  await p.click('[data-testid=take-save]');
-  await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');
+  await p.click('[data-testid=rest-absent]'); // everyone must be marked before saving
+  await Promise.all([
+    p.waitForResponse((r) => r.url().includes('/api/ledgers/sathi/take') && r.request().method() === 'POST'),
+    p.click('[data-testid=take-save]'),
+  ]);
   await p.waitForFunction(() => document.querySelector('[data-testid=take-save]')?.disabled);
   const ahead = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${await p.inputValue('#ta-programme')}&date=${nextFirst}`)).json();
   assert(ahead.sessionId && ahead.rows[0].status === 'PRESENT' && ahead.readOnly === null, 'attendance taken ahead for next month is saved');

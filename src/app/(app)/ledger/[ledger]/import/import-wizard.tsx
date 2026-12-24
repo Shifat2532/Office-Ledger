@@ -10,6 +10,7 @@ import { toBnDigits } from "@/lib/bn";
 import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
 import { Alert, Badge, Button, Card } from "@/components/ui";
 import { DuplicateList, ledgerApi, ledgerPath, type DuplicateCandidate } from "@/components/ledger/shared";
+import { DownloadLink } from "@/components/ledger/download-link";
 
 type PreviewRow = {
   row: number;
@@ -126,14 +127,14 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h2 className="font-semibold">১. Template ডাউনলোড করুন</h2>
-              <p className="text-sm text-slate-600">Template-এ তিনটি ঘর: নাম, ইউনিট ও যোগদানের তারিখ। ইউনিটের ড্রপডাউন থাকবে। Import শুধু নতুন জনশক্তি যোগ করে; কারও তথ্য বদলাতে তালিকা থেকে তাঁর পাতা খুলুন।</p>
+              <p className="text-sm text-slate-600">Template-এ তিনটি ঘর: নাম, ইউনিট ও শপথের তারিখ। ইউনিটের ড্রপডাউন থাকবে। Import শুধু নতুন জনশক্তি যোগ করে; কারও তথ্য বদলাতে তালিকা থেকে তাঁর পাতা খুলুন।</p>
               <div className="flex flex-wrap gap-2">
-                <a href={`${ledgerApi(ledger)}/template`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
+                <DownloadLink href={`${ledgerApi(ledger)}/template`} label="Template" className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
                   <Download className="size-4" /> Template
-                </a>
-                <a href={`${ledgerApi(ledger)}/export?status=ACTIVE`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
+                </DownloadLink>
+                <DownloadLink href={`${ledgerApi(ledger)}/export?status=ACTIVE`} label="Excel" className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
                   <Download className="size-4" /> বর্তমান তালিকা Export
-                </a>
+                </DownloadLink>
               </div>
             </div>
             <label

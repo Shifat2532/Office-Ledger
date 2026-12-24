@@ -6,6 +6,7 @@ import { BN_MONTHS, toBnDigits } from "@/lib/bn";
 import { LEDGER_SLUG, type LedgerKey } from "@/lib/org-levels";
 import { Card } from "@/components/ui";
 import { ledgerApi } from "./shared";
+import { DownloadLink } from "./download-link";
 
 /** Preview / PDF / Print / Excel buttons for a report query string (without format). */
 export function ReportActions({
@@ -33,9 +34,9 @@ export function ReportActions({
             <Link href={`/ledger/${LEDGER_SLUG[ledger]}/report-preview?kind=${kind}&${query}`} className={`${cls} bg-brand-700 text-white hover:bg-brand-800`}>
               <Eye className="size-4" /> PDF প্রিভিউ
             </Link>
-            <a href={`${base}&format=pdf`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+            <DownloadLink href={`${base}&format=pdf`} label="PDF" className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
               <FileDown className="size-4" /> PDF
-            </a>
+            </DownloadLink>
           </>
         ) : (
           <span className={`${cls} cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400`} aria-disabled="true" data-testid="pdf-disabled">
@@ -51,9 +52,9 @@ export function ReportActions({
         >
           <Printer className="size-4" /> প্রিন্ট / PDF হিসেবে সেভ
         </a>
-        <a href={`${base}&format=xlsx`} className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
+        <DownloadLink href={`${base}&format=xlsx`} label="Excel" className={`${cls} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}>
           <FileSpreadsheet className="size-4" /> Excel
-        </a>
+        </DownloadLink>
       </div>
       {!pdfOk && pdf && (
         <p className="max-w-md text-xs text-amber-700" data-testid="pdf-too-large">

@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { todayISO } from "@/lib/dates";
-import { BN_MONTHS, toBnDigits } from "@/lib/bn";
+import { monthStartISO, todayISO } from "@/lib/dates";
+import { toBnDigits } from "@/lib/bn";
 import { LEDGER_LABEL, ledgersForLevel, PROMOTION_LEDGERS, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Alert, Button, Field, Input, Modal, Select } from "@/components/ui";
 import { DuplicateList, ledgerApi, UnitSelect, type DuplicateCandidate, type Member, type UnitOption } from "./shared";
@@ -61,21 +61,21 @@ export function MemberFormDialog({
     mobile: member?.mobile ?? "",
     department: member?.department ?? "",
     series: member?.series ?? "",
-    joiningDate: member?.joiningDate ?? todayISO(),
+    joiningDate: member?.joiningDate ?? monthStartISO(todayISO()),
   });
   const [dups, setDups] = useState<DuplicateCandidate[] | null>(null);
   const s = useSubmit();
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
   async function save(allowDuplicate = false) {
-    // Only name and unit are asked for. Editing keeps the other stored values as they
-    // are; a new person is counted from the 1st of the current month (server default).
+    // Name, unit (new person only) and শপথের তারিখ. Editing keeps the other stored values;
+    // programmes count for a person from their oath date.
     const body = {
       ...form,
       mobile: form.mobile || null,
       department: form.department || null,
       series: form.series || null,
-      joiningDate: member ? form.joiningDate : undefined,
+      joiningDate: form.joiningDate,
       allowDuplicate,
     };
     const saved = await s.run(
@@ -140,11 +140,12 @@ export function MemberFormDialog({
               <UnitSelect id="mf-unit" units={units} value={form.orgUnitId} onChange={(v) => setForm({ ...form, orgUnitId: v })} invalid={!!s.fields.orgUnitId} />
             </Field>
           )}
-          {!member && (
-            <p className="text-xs text-slate-500" data-testid="join-month-note">
-              {`${BN_MONTHS[Number(todayISO().slice(5, 7)) - 1]} ${toBnDigits(todayISO().slice(0, 4))}`} থেকে এই তালিকায় থাকবেন ও উপস্থিতির হিসাব শুরু হবে।
-            </p>
-          )}
+          <Field label="শপথের তারিখ *" htmlFor="mf-date" error={s.fields.joiningDate}>
+            <Input id="mf-date" type="date" max={todayISO()} value={form.joiningDate} onChange={set("joiningDate")} invalid={!!s.fields.joiningDate} />
+          </Field>
+          <p className="text-xs text-slate-500" data-testid="join-month-note">
+            শপথের তারিখ থেকে এই তালিকায় থাকবেন; তার আগের প্রোগ্রাম তাঁর হিসাবে গণ্য হবে না।
+          </p>
           {member && <p className="text-xs text-slate-500">ইউনিট পরিবর্তনের জন্য &quot;ইউনিট পরিবর্তন&quot; ব্যবহার করুন — এতে কার্যকর তারিখসহ ইতিহাস থাকে।</p>}
         </div>
       )}

@@ -74,7 +74,7 @@ const X = {
   await p.goto(base + `/ledger/sathi/report-preview?kind=monthly&year=${Y}&month=${M}`);
   const frame = p.frameLocator('iframe[title="রিপোর্ট প্রিভিউ"]');
   await frame.locator('h1').waitFor();
-  assert((await frame.locator('body').textContent()).includes('<img src=x onerror=window.__xss=4>নোট'), 'report preview shows the note literally');
+  assert((await frame.locator('body').textContent()).includes('<script>window.__xss=2</script>সাথী'), 'report preview shows the member name literally');
   assert((await frame.locator('body').textContent()).includes(X.comment), 'report preview shows the মন্তব্য literally');
   const ifr = await p.$('iframe[title="রিপোর্ট প্রিভিউ"]');
   assert((await ifr.getAttribute('sandbox')) === '', 'preview iframe is fully sandboxed');

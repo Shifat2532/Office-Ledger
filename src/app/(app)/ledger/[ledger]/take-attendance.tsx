@@ -65,6 +65,12 @@ const NEW_PROGRAMME = "__new__";
  * মন্তব্য; nothing is stored until "সংরক্ষণ করুন". Opening the page always starts a
  * new selection; a programme + date that was already taken opens for correction.
  */
+/** "ক, খ, গ ও আরও ৩ জন" (up to five names). */
+function namesText(names: string[]) {
+  const shown = names.slice(0, 5).join(", ");
+  return names.length > 5 ? `${shown} ও আরও ${toBnDigits(names.length - 5)} জন` : shown;
+}
+
 export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial?: { programmeId: string; date: string } }) {
   const label = LEDGER_LABEL[ledger];
   const today = todayISO();
@@ -85,6 +91,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   const [addBusy, setAddBusy] = useState(false);
   // On a phone the মন্তব্য box opens only when asked for (or when it has text).
   const [noteOpen, setNoteOpen] = useState<Set<string>>(() => new Set());
+  // People still unmarked when "সংরক্ষণ" was pressed (highlighted until they are marked).
+  const [missing, setMissing] = useState<Set<string>>(() => new Set());
 
   // Next month, the current one and the 24 before it.
   const months = useMemo(() => {
@@ -121,6 +129,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
     try {
       const s = await api<Sheet>(`${ledgerApi(ledger)}/take?${programmeId ? `programmeId=${programmeId}&` : ""}date=${date}`);
       setSheet(s);
+      setMissing(new Set());
       setEdits(Object.fromEntries(s.rows.map((r) => [r.memberId, fromStatus(r.status, r.note)])));
       setNotes({ KORMOSUCHI: noteText(s.notes.KORMOSUCHI), PORAMORSHO: noteText(s.notes.PORAMORSHO), SIDDHANTO: noteText(s.notes.SIDDHANTO) });
     } catch (e) {
@@ -170,15 +179,24 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
 
   const marking = !!sheet?.programme;
   const readOnly = !sheet || !marking || !!sheet.readOnly;
-  const set = (id: string, patch: Partial<Edit>) =>
+  const set = (id: string, patch: Partial<Edit>) => {
+    if (patch.mark && missing.has(id))
+      setMissing((m) => {
+        const n = new Set(m);
+        n.delete(id);
+        return n;
+      });
     setEdits((all) => {
       const cur = all[id]!;
       const next = { ...cur, ...patch };
       if (next.mark !== "PRESENT") next.late = false;
       return { ...all, [id]: next };
     });
-  const markRest = (mark: Exclude<Mark, null>) =>
+  };
+  const markRest = (mark: Exclude<Mark, null>) => {
+    setMissing(new Set());
     setEdits((all) => Object.fromEntries(Object.entries(all).map(([id, e]) => [id, e.mark ? e : { ...e, mark }])));
+  };
 
   const pickMonth = (ym: string) => {
     setMonth(ym);
@@ -209,6 +227,14 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
 
   const save = async () => {
     if (!sheet?.programme || !dirty) return;
+    // Everyone on the list must be marked before saving.
+    const pending = sheet.rows.filter((r) => !edits[r.memberId]?.mark);
+    if (pending.length) {
+      setMissing(new Set(pending.map((r) => r.memberId)));
+      toast.error(`সংরক্ষণ হয়নি: ${namesText(pending.map((r) => r.name))} — এখনো উপস্থিতি নেওয়া বাকি`);
+      document.querySelector(`[data-member="${pending[0]!.memberId}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     setSaving(true);
     try {
       const r = await api<{ conflicts: unknown[]; created: boolean }>(`${ledgerApi(ledger)}/take`, {
@@ -344,7 +370,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                     const header = r.unitId !== lastUnit;
                     lastUnit = r.unitId;
                     return (
-                      <li key={r.memberId} data-testid={marking ? "take-row" : "roster-row"} data-member={r.memberId}>
+                      <li key={r.memberId} data-testid={marking ? "take-row" : "roster-row"} data-member={r.memberId} data-missing={missing.has(r.memberId) || undefined}>
                         {header && (sheet.units.length > 1 || unitName.get(r.unitId)) && (
                           <div className="border-y border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700" data-testid="take-unit">
                             {unitName.get(r.unitId)}
@@ -353,6 +379,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                         <div
                           className={cn(
                             "grid gap-x-2 gap-y-1.5 border-b border-slate-100 px-3 py-1.5",
+                            missing.has(r.memberId) && "bg-rose-50 ring-1 ring-rose-300 ring-inset",
                             marking && "grid-cols-[minmax(0,1fr)_auto_auto] items-center md:grid-cols-[minmax(0,1.4fr)_auto_auto_minmax(0,1fr)] md:gap-3 md:py-2",
                           )}
                         >
@@ -459,6 +486,11 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
               </div>
 
               <div className="sticky bottom-0 z-30 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-2 sm:py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+                {missing.size > 0 && (
+                  <p className="mb-1.5 text-xs font-medium text-rose-700 sm:text-sm" role="alert" data-testid="take-missing">
+                    সংরক্ষণ হয়নি: {namesText(sheet.rows.filter((r) => missing.has(r.memberId)).map((r) => r.name))} — এখনো বাকি আছে
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-2 sm:gap-3">
                   <span className="min-w-0 text-xs text-slate-600 sm:text-sm" data-testid="take-summary">
                     উপস্থিত {toBnDigits(counts.present)} (লেট {toBnDigits(counts.late)}) · ছুটি {toBnDigits(counts.leave)} · অনুপস্থিত {toBnDigits(counts.absent)} · বাকি {toBnDigits(counts.none)}
