@@ -198,10 +198,6 @@ async function runViewport(browser, vp, seed) {
     await p.fill('input[aria-label="খুঁজুন"]', 'মোহাম্মদ');
     await p.waitForFunction(() => document.body.textContent.includes('শাহরিয়ার'));
     await p.fill('input[aria-label="খুঁজুন"]', '');
-    await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', 'WARD');
-    await p.waitForLoadState('networkidle');
-    await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', '');
-    await p.waitForLoadState('networkidle');
     const link = p.locator('main a[href*="/members/"]:visible').first();
     need(await link.count(), 'no visible member link');
     cur.info.layout = (await p.locator('table:visible').count()) ? 'table' : 'cards';
@@ -325,12 +321,6 @@ async function runViewport(browser, vp, seed) {
       need(nb && nb.x >= -1 && nb.x + nb.width <= vp.width + 1, 'name column scrolled out of view');
       cur.info.stickyName = `${Math.round(nb.width)}px`;
     }
-    await p.selectOption('select[aria-label="তালিকার ধরন"]', 'THANA');
-    await p.waitForSelector('[data-testid=matrix]');
-    await p.selectOption('select[aria-label="তালিকার ধরন"]', '');
-    await p.waitForSelector('[data-testid=matrix]');
-    // কর্মসূচি / পরামর্শ / সিদ্ধান্ত (read-only here; written on the attendance page)
-    await p.waitForSelector('[data-testid=notes-PORAMORSHO] li');
   });
   await page('monthly-downloads', async () => {
     await download(() => p.locator('a[href*="format=xlsx"]').click(), 'xlsx');
@@ -357,6 +347,13 @@ async function runViewport(browser, vp, seed) {
     const prevBtn = p.locator('[aria-label="মাস নির্বাচন"] button').nth(Number(prevMonth.slice(5)) - 1);
     await prevBtn.click();
     await p.waitForFunction((n) => document.querySelectorAll('[aria-label="মাস নির্বাচন"] button[aria-pressed=true]').length !== n, before);
+    // Two months: a thick black line where the second month starts (headers and rows).
+    await p.waitForFunction(() => document.querySelectorAll('[data-testid=month-header]').length === 2, null, { timeout: 60_000 });
+    const sep = await p.locator('[data-testid=month-header]').nth(1).evaluate((el) => getComputedStyle(el).borderLeftWidth + ' ' + getComputedStyle(el).borderLeftColor);
+    need(sep.startsWith('2px ') && (sep.includes('rgb(15, 23, 42)') || sep.includes('oklch(0.208')), `no thick black line between months (${sep})`);
+    const rowSep = await p.locator('[data-testid=matrix] tbody tr').first().locator('td').evaluateAll((tds) => tds.filter((td) => getComputedStyle(td).borderLeftWidth === '2px').length);
+    need(rowSep === 1, `month line not in the body rows (${rowSep})`);
+    cur.info.monthLine = sep;
     await prevBtn.click();
     await p.waitForFunction((n) => document.querySelectorAll('[aria-label="মাস নির্বাচন"] button[aria-pressed=true]').length === n, before);
     await p.waitForSelector('[data-testid=matrix]');
@@ -468,6 +465,8 @@ async function seed(browser) {
   }
   // A programme's own কর্মসূচি / পরামর্শ / সিদ্ধান্ত (written on the attendance page).
   await ok(await p.request.post(base + '/api/ledgers/sathi/take', { ...H, data: { programmeId: progs[0].id, heldOn: `${Y}-${pad(M)}-01`, notes: { PORAMORSHO: 'দীর্ঘ পরামর্শ — সকল উপশাখায় নিয়মিত বৈঠক ও প্রশিক্ষণ নিশ্চিত করতে হবে\nসময়মতো উপস্থিত থাকুন' } } }), 'session notes');
+  // One programme in the previous month, so a two-month report has a month boundary.
+  await ok(await p.request.post(base + '/api/ledgers/sathi/sessions', { ...H, data: { programmeId: progs[0].id, heldOn: `${prevMonth}-15` } }), 'previous-month session');
   await ctx.close();
   log(`seeded ${rows.length} members, ${sessionIds.length} sessions, account ${user}`);
   return { sessionIds };

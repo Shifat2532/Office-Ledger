@@ -140,6 +140,8 @@ export function renderReportHtml(
 
   const table = (cols: number[], isLast: boolean) => {
     const sessionCols = cols.map((i) => m.sessions[i]!);
+    // A thick black line where a new month starts (multi-month reports).
+    const ms = (k: number) => (k > 0 && (sessionCols[k]!.month !== sessionCols[k - 1]!.month || sessionCols[k]!.year !== sessionCols[k - 1]!.year) ? " ms" : "");
     // Month header row (multi-month): consecutive sessions of the same month share a cell.
     const monthCells: string[] = [];
     if (multi) {
@@ -148,7 +150,7 @@ export function renderReportHtml(
         const s = sessionCols[j]!;
         let n = 1;
         while (j + n < sessionCols.length && sessionCols[j + n]!.month === s.month && sessionCols[j + n]!.year === s.year) n++;
-        monthCells.push(`<th colspan="${n}" class="month">${BN_MONTHS[s.month - 1]} ${toBnDigits(s.year)}</th>`);
+        monthCells.push(`<th colspan="${n}" class="month${ms(j)}">${BN_MONTHS[s.month - 1]} ${toBnDigits(s.year)}</th>`);
         j += n;
       }
     }
@@ -157,14 +159,14 @@ export function renderReportHtml(
     const lead = `${hasGroupCol ? `<th rowspan="${multi ? 2 : 1}" class="grp">${esc(groupHeader)}</th>` : ""}<th rowspan="${multi ? 2 : 1}" class="name">${esc(ledger)}দের নাম</th>`;
     const head =
       (multi ? `<tr>${lead}${monthCells.join("")}${totalsHead}</tr><tr>` : `<tr>${lead}`) +
-      sessionCols.map((s) => `<th class="prog">${esc(s.programmeName)}${s.title ? `<div class="sub">${esc(s.title)}</div>` : ""}</th>`).join("") +
+      sessionCols.map((s, k) => `<th class="prog${ms(k)}">${esc(s.programmeName)}${s.title ? `<div class="sub">${esc(s.title)}</div>` : ""}</th>`).join("") +
       (multi ? "" : totalsHead) +
       `</tr>`;
     const span = hasGroupCol ? 2 : 1;
     const totPad = isLast ? `<td colspan="${TOTAL_HEADS.length + 1}" class="blank"></td>` : "";
-    const dateRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">প্রোগ্রামের তারিখঃ</td>${sessionCols.map((s) => `<td class="c">${dm(s.heldOn)}</td>`).join("")}${totPad}</tr>`;
+    const dateRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">প্রোগ্রামের তারিখঃ</td>${sessionCols.map((s, k) => `<td class="c${ms(k)}">${dm(s.heldOn)}</td>`).join("")}${totPad}</tr>`;
     const totalRow = `<tr class="meta-row"><td colspan="${span}" class="lbl">মোট উপস্থিতিঃ</td>${cols
-      .map((i) => (m.sessions[i]!.future ? `<td class="c">—</td>` : `<td class="c"><b>${toBnDigits(m.sessionTotals[i]!.present)}</b>/${toBnDigits(m.sessionTotals[i]!.total)}</td>`))
+      .map((i, k) => (m.sessions[i]!.future ? `<td class="c${ms(k)}">—</td>` : `<td class="c${ms(k)}"><b>${toBnDigits(m.sessionTotals[i]!.present)}</b>/${toBnDigits(m.sessionTotals[i]!.total)}</td>`))
       .join("")}${totPad}</tr>`;
     let serial = 0;
     const body = groups
@@ -173,9 +175,9 @@ export function renderReportHtml(
           .map((r, k) => {
             serial++;
             const grp = hasGroupCol && k === 0 ? `<td rowspan="${g.rows.length}" class="grp">${esc(g.label)}<br><span class="cnt">(${toBnDigits(g.rows.length)})</span></td>` : "";
-            const cells = cols.map((i) => {
+            const cells = cols.map((i, k) => {
               const key = cellKey(r.cells[i]!);
-              return CELL_TITLE[key] ? `<td class="c ${CELL_CLASS[key]}" title="${CELL_TITLE[key]}"></td>` : `<td class="c ${CELL_CLASS[key]}">${CELL_TEXT[key]}</td>`;
+              return CELL_TITLE[key] ? `<td class="c ${CELL_CLASS[key]}${ms(k)}" title="${CELL_TITLE[key]}"></td>` : `<td class="c ${CELL_CLASS[key]}${ms(k)}">${CELL_TEXT[key]}</td>`;
             });
             const tots = isLast
               ? `<td class="c">${toBnDigits(r.totals.total)}</td><td class="c b">${toBnDigits(r.totals.present)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
@@ -213,6 +215,7 @@ table.grid { border-collapse: collapse; width: 100%; margin-bottom: 8px; page-br
 .grid th.prog { min-width: 36px; max-width: 70px; }
 .grid th.tot { font-size: 8pt; min-width: 34px; max-width: 52px; }
 .grid th.month { background: #f1f5f9; }
+.grid th.ms, .grid td.ms { border-left: 2pt solid #000; }
 .grid .sub { font-weight: 400; font-size: 7pt; color: #555; }
 .grid td.name { white-space: nowrap; }
 .grid th.name { min-width: 140px; }

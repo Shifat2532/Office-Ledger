@@ -99,6 +99,9 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
     return out;
   }, [data]);
 
+  // A thick black line where a new month starts (multi-month reports).
+  const newMonth = (i: number) => i > 0 && (data.sessions[i]!.month !== data.sessions[i - 1]!.month || data.sessions[i]!.year !== data.sessions[i - 1]!.year);
+  const sep = (i: number) => (newMonth(i) ? "border-l-2 border-l-slate-900" : "");
   if (data.sessions.length === 0) return <Card className="py-10 text-center text-sm text-slate-500">নির্বাচিত সময়ে কোনো সেশন নেই</Card>;
   const hasGroup = groupLevel !== "ALL";
   const lead = hasGroup ? 2 : 1;
@@ -112,8 +115,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
             <tr className="bg-slate-100 text-xs text-slate-700">
               {hasGroup && <th rowSpan={rs} className={cn(GROUP_CELL, "bg-slate-50 py-2")}>{groupLabelHeader(groupLevel)}</th>}
               <th rowSpan={rs} className={cn(NAME_CELL, "bg-slate-50 py-2 text-left")}>{label}দের নাম</th>
-              {monthSpans.map((m) => (
-                <th key={m.key} colSpan={m.n} className="border border-slate-200 px-2 py-1" data-testid="month-header">
+              {monthSpans.map((m, k) => (
+                <th key={m.key} colSpan={m.n} className={cn("border border-slate-200 px-2 py-1", k > 0 && "border-l-2 border-l-slate-900")} data-testid="month-header">
                   {m.label}
                 </th>
               ))}
@@ -127,8 +130,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
           <tr className="bg-slate-50 text-xs text-slate-600">
             {!multi && hasGroup && <th className={cn(GROUP_CELL, "bg-slate-50 py-2")}>{groupLabelHeader(groupLevel)}</th>}
             {!multi && <th className={cn(NAME_CELL, "bg-slate-50 py-2 text-left")}>{label}দের নাম</th>}
-            {data.sessions.map((s) => (
-              <th key={s.id} className="max-w-28 border border-slate-200 px-2 py-2 font-medium" data-testid="programme-header">
+            {data.sessions.map((s, i) => (
+              <th key={s.id} className={cn("max-w-28 border border-slate-200 px-2 py-2 font-medium", sep(i))} data-testid="programme-header">
                 <Link href={`${ledgerPath(ledger)}/sessions/${s.id}`} className="hover:text-brand-700 hover:underline">
                   {s.programmeName}
                 </Link>
@@ -146,8 +149,8 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
             <td colSpan={lead} className="border border-slate-200 px-2 py-1 text-right text-slate-600">
               প্রোগ্রামের তারিখঃ
             </td>
-            {data.sessions.map((s) => (
-              <td key={s.id} className="border border-slate-200 px-2 py-1 text-center" data-testid="session-date">
+            {data.sessions.map((s, i) => (
+              <td key={s.id} className={cn("border border-slate-200 px-2 py-1 text-center", sep(i))} data-testid="session-date">
                 {toBnDigits(`${s.heldOn.slice(8)}/${s.heldOn.slice(5, 7)}`)}
               </td>
             ))}
@@ -158,7 +161,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
               মোট উপস্থিতিঃ
             </td>
             {data.sessionTotals.map((t, i) => (
-              <td key={data.sessions[i]!.id} className="border border-slate-200 px-2 py-1 text-center" data-testid="session-total">
+              <td key={data.sessions[i]!.id} className={cn("border border-slate-200 px-2 py-1 text-center", sep(i))} data-testid="session-total">
                 {data.sessions[i]!.future ? "—" : `${toBnDigits(t.present)}/${toBnDigits(t.total)}`}
               </td>
             ))}
@@ -183,7 +186,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                       {r.name}
                     </td>
                     {r.cells.map((c, j) => (
-                      <td key={data.sessions[j]!.id} className="border border-slate-200 p-0.5 text-center">
+                      <td key={data.sessions[j]!.id} className={cn("border border-slate-200 p-0.5 text-center", sep(j))}>
                         <CellView c={c} />
                       </td>
                     ))}

@@ -50,7 +50,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Rendering failed mid-job — usually Chromium was killed for lack of memory. */
 const renderFailed = () =>
-  new AppError("CONFLICT", "PDF তৈরি করা যায়নি — সম্ভবত সার্ভারে পর্যাপ্ত মেমরি নেই। ইউনিট বা প্রোগ্রাম ফিল্টার দিয়ে ছোট PDF নিন, অথবা Excel নিন।", {
+  new AppError("CONFLICT", "PDF তৈরি করা যায়নি — সম্ভবত সার্ভারে পর্যাপ্ত মেমরি নেই। কম মাস বাছাই করুন, অথবা “প্রিন্ট / PDF হিসেবে সেভ” বা Excel নিন।", {
     reason: "PDF_RENDER_FAILED",
   });
 

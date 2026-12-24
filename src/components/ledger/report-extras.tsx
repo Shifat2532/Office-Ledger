@@ -57,7 +57,7 @@ export function ReportActions({
       </div>
       {!pdfOk && pdf && (
         <p className="max-w-md text-xs text-amber-700" data-testid="pdf-too-large">
-          PDF-এর জন্য রিপোর্টটি অনেক বড় (আনুমানিক {toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ {toBnDigits(pdf.maxPages)})। ইউনিট বা প্রোগ্রাম ফিল্টার দিন, কম মাস বাছাই করুন, অথবা “প্রিন্ট / PDF হিসেবে সেভ” বা Excel নিন।
+          PDF-এর জন্য রিপোর্টটি অনেক বড় (আনুমানিক {toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ {toBnDigits(pdf.maxPages)})। কম মাস বাছাই করুন, অথবা “প্রিন্ট / PDF হিসেবে সেভ” বা Excel নিন।
         </p>
       )}
     </div>

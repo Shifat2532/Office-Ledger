@@ -56,8 +56,11 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   const dates = await p.locator('[data-testid=session-date]').allTextContents();
   assert(progHeaders.join('|').includes('সাথী বৈঠক') && progHeaders.join('|').includes('কুরআন ক্লাস'), 'programme names as column headers');
   assert(dates.length === 2 && dates.every((d) => /^[০-৯]{2}\/[০-৯]{2}$/.test(d)), 'separate programme date row');
-  const card = async (l) => (await p.locator(`[data-label="${l}"]`).textContent());
-  log('summary present/late/unmarked:', await card('উপস্থিত (লেটসহ)'), await card('লেট'), await card('এখনো নেওয়া হয়নি'));
+  // A plain page: month picker, legend and the table only.
+  const selects = await p.locator('main select').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  assert(JSON.stringify(selects) === JSON.stringify(['মাস দেখানোর বছর']), `report page: only the year selector, no programme/list/unit filters (${selects.join(', ')})`);
+  assert((await p.locator('[data-label]').count()) === 0, 'report page: no summary boxes');
+  assert(!(await p.locator('main').textContent()).includes('এক মাস বাছলে'), 'report page: no explanation line under the title');
   // Dashboard: the সাথী count equals the active সাথী in the ledger API.
   const activeSathi = (await (await p.request.get(base + '/api/ledgers/sathi/members?pageSize=1')).json()).total;
   await p.goto(base + '/dashboard');
@@ -77,19 +80,9 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   await p.click('[data-testid=take-save]');
   await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে');
   await p.goto(base + '/ledger/sathi/monthly'); await p.waitForSelector('[data-testid=matrix]');
-  await p.waitForSelector('[data-testid=notes-KORMOSUCHI] li:has-text("সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ")');
-  const nk = await p.locator('[data-testid=notes-KORMOSUCHI] li').allTextContents();
-  assert(nk.length === 2 && nk.every((t) => t.includes('সাথী বৈঠকঃ')), `notes in the monthly report, each with date + programme (${nk.join(' | ')})`);
-  assert(await p.locator('[data-testid=notes-PORAMORSHO] li:has-text("সময়মতো উপস্থিত হতে হবে")').count() === 1 && await p.locator('[data-testid=notes-SIDDHANTO] li:has-text("প্রথম শুক্রবার")').count() === 1, 'পরামর্শ / সিদ্ধান্ত shown');
-
-  // filters
-  await p.selectOption('select[aria-label="তালিকার ধরন"]', 'THANA');
-  await p.waitForSelector('td:has-text("উত্তর থানা")');
-  await p.selectOption('select[aria-label="ইউনিট ফিল্টার"]', unit('সিভিল'));
-  await p.waitForFunction(() => document.querySelectorAll('[data-testid=matrix] tbody tr').length === 4);
-  log('ok unit filter (সিভিল: 4 people)');
-  await p.selectOption('select[aria-label="ইউনিট ফিল্টার"]', '');
-  await p.waitForFunction((n) => document.querySelectorAll('[data-testid=matrix] tbody tr').length === n, NAMES.length);
+  assert((await p.locator('[data-testid^=notes-]').count()) === 0 && !(await p.locator('main').textContent()).includes('সময়মতো উপস্থিত হতে হবে'), 'কর্মসূচি / পরামর্শ / সিদ্ধান্ত not shown on the report page (they stay in the PDF below)');
+  assert((await p.locator('[data-testid=matrix] tbody tr').count()) === NAMES.length, 'whole ledger in the table');
+  void unit;
   await p.screenshot({ path: S + 'p5-monthly.png', fullPage: true });
 
   // ---- preview → PDF
@@ -100,7 +93,7 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   const h1 = await frame.locator('h1').textContent();
   assert(h1.startsWith('সাথী কার্য বিবরণী'), `preview shows the printable report (${h1})`);
   const body = await frame.locator('body').textContent();
-  for (const s of ['শাখার নামঃ রেডিয়্যান্ট একাডেমি', `মাসের নামঃ ${MONTHS[M - 1]}`, 'প্রোগ্রামের তারিখঃ', 'মোট উপস্থিতিঃ', 'সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার', 'উত্তর থানা']) {
+  for (const s of ['শাখার নামঃ রেডিয়্যান্ট একাডেমি', `মাসের নামঃ ${MONTHS[M - 1]}`, 'প্রোগ্রামের তারিখঃ', 'মোট উপস্থিতিঃ', 'সাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার', 'সিভিল']) {
     assert(body.includes(s), `preview contains "${s}"`);
   }
   await p.waitForTimeout(500);

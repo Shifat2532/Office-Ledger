@@ -31,7 +31,7 @@ export async function generateReport(ctx: LedgerCtx, ledger: LedgerType, kind: R
   const notes = await loadNotes(ctx, ledger, opts.periods, matrix.sessions);
   const pdf = pdfLimitInfo(matrix);
   if (format === "json") return { type: "json" as const, body: { ...matrix, notes, pdf } };
-  const tooBig = `রিপোর্টটি PDF-এর জন্য অনেক বড় (আনুমানিক ${toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ ${toBnDigits(pdf.maxPages)})। ইউনিট বা প্রোগ্রাম ফিল্টার দিয়ে ছোট করুন, কম মাস নির্বাচন করুন, অথবা Excel ডাউনলোড করুন।`;
+  const tooBig = `রিপোর্টটি PDF-এর জন্য অনেক বড় (আনুমানিক ${toBnDigits(pdf.estimatedPages)} পৃষ্ঠা; সর্বোচ্চ ${toBnDigits(pdf.maxPages)})। কম মাস নির্বাচন করুন, অথবা Excel ডাউনলোড করুন।`;
   if (!pdf.allowed && (format === "pdf" || format === "html")) {
     if (format === "pdf") throw new AppError("CONFLICT", tooBig, { reason: "PDF_TOO_LARGE", ...pdf });
     return {

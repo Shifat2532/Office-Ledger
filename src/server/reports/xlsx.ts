@@ -85,6 +85,19 @@ export async function renderReportXlsx(
     }
   }
   const lastDataRow = ws.rowCount;
+  // A thick black line where a new month starts (multi-month reports).
+  if (multi) {
+    const sepBorder = { ...border, left: { style: "medium" as const, color: { argb: "FF000000" } } };
+    m.sessions.forEach((s, i) => {
+      const prev = m.sessions[i - 1];
+      if (!prev || (prev.month === s.month && prev.year === s.year)) return;
+      const col = fixed.length + 1 + i;
+      for (let r = firstHeader; r <= lastDataRow; r++) {
+        const c = ws.getRow(r).getCell(col);
+        c.style = { ...c.style, border: sepBorder };
+      }
+    });
+  }
   if (m.sessions.length && lastDataRow >= firstDataRow) {
     const from = ws.getColumn(fixed.length + 1).letter;
     const to = ws.getColumn(fixed.length + m.sessions.length).letter;
@@ -107,7 +120,6 @@ export async function renderReportXlsx(
   for (let i = 0; i < m.sessions.length; i++) ws.getColumn(fixed.length + 1 + i).width = 11;
   for (let i = 0; i < tail.length; i++) ws.getColumn(fixed.length + m.sessions.length + 1 + i).width = 11;
   ws.getColumn(nCols).width = 40;
-  void firstHeader;
 
   // ---------------- summary sheet
   const sum = wb.addWorksheet("সারসংক্ষেপ");

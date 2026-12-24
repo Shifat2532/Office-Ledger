@@ -389,3 +389,16 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
   - In the PDF and print they are drawn with CSS, so no font is needed. In the app they are SVG with a Bangla name for screen readers. In Excel they are text characters coloured by conditional formatting.
   - The session attendance sheet's "P" button now reads "উপস্থিত".
 - No database change.
+
+## Simpler report and list pages, month line
+
+- **রিপোর্ট page:** only the year selector, the month buttons, the legend and the table.
+  - Removed: the programme / list-type / unit selects, the summary boxes, the line under the title, and the কর্মসূচি / পরামর্শ / সিদ্ধান্ত list.
+  - The report always covers the whole ledger, grouped by unit.
+  - The PDF, print and Excel still include কর্মসূচি / পরামর্শ / সিদ্ধান্ত. The "too big for PDF" message no longer suggests filters.
+- **Month line:** in a multi-month report, a thick black line marks where each new month starts. It appears in the app (2 px), the PDF/print (2 pt) and Excel (medium border).
+- **Member lists, all ledgers:** only the search box.
+  - Removed: the level, unit, status and order selects.
+  - Inactive people are reached through a "নিষ্ক্রিয় …দের দেখুন" link under the list, for example to reactivate them.
+  - A unit opened from "ইউনিটভিত্তিক সংখ্যা" is named above the list, with a "সবাইকে দেখুন" link.
+- No database change.

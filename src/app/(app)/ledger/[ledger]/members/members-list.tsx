@@ -9,15 +9,15 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
 import { formatBnDate } from "@/lib/dates";
-import { LEDGER_LABEL, LEVEL_LABEL, levelsFrom, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
+import { LEDGER_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Button, Card, Input, Select, Spinner } from "@/components/ui";
-import { ledgerApi, ledgerPath, StatusBadge, UnitSelect, useUnits, type Member } from "@/components/ledger/shared";
+import { ledgerApi, ledgerPath, StatusBadge, useUnits, type Member } from "@/components/ledger/shared";
 import { BulkEditDialog, DeactivateDialog, MemberFormDialog, TransferDialog } from "@/components/ledger/member-dialogs";
 
 type ListResult = { items: Member[]; total: number; page: number; pageSize: number };
 type Dialog = { kind: "add" } | { kind: "edit"; member: Member } | { kind: "bulkEdit" } | { kind: "bulkTransfer" } | { kind: "bulkDeactivate" } | null;
 
-export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLevel: OrgLevelKey }) {
+export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLevelKey }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -109,7 +109,6 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
     return () => document.removeEventListener("click", cancel, true);
   }, []);
 
-  const levels = levelsFrom(scopeLevel);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const allOnPage = data?.items.length ? data.items.every((m) => selected.has(m.id)) : false;
   const selectedIds = [...selected];
@@ -160,7 +159,7 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
               <MenuLink href={`${ledgerPath(ledger)}/bulk-add`} icon={<UserPlus className="size-4" />}>একসাথে অনেকজন যুক্ত করুন</MenuLink>
               <MenuLink href={`${ledgerPath(ledger)}/import`} icon={<FileSpreadsheet className="size-4" />}>Excel থেকে Import</MenuLink>
               <MenuLink href={`${ledgerApi(ledger)}/export?${queryString}`} icon={<Download className="size-4" />} download>
-                Excel-এ Export (বর্তমান ফিল্টার)
+                Excel-এ Export
               </MenuLink>
               <MenuLink href={`${ledgerApi(ledger)}/template`} icon={<Download className="size-4" />} download>
                 Import Template ডাউনলোড
@@ -170,50 +169,23 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
         </div>
       </div>
 
-      <Card className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="relative sm:col-span-2 lg:col-span-1">
+      <Card className="space-y-2 p-3">
+        <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
           <Input className="pl-9" placeholder="নাম বা মোবাইল খুঁজুন" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="খুঁজুন" />
         </div>
-        <Select aria-label="সাংগঠনিক স্তর" value={f.level} onChange={(e) => setParams({ level: e.target.value || null, unitId: null, direct: null })}>
-          <option value="">সকল {label}</option>
-          {levels.map((l) => (
-            <option key={l} value={l}>
-              {LEVEL_LABEL[l]}ভিত্তিক তালিকা
-            </option>
-          ))}
-        </Select>
-        {units ? (
-          <UnitSelect
-            units={units}
-            level={f.level}
-            value={f.unitId}
-            onChange={(v) => setParams({ unitId: v || null })}
-            placeholder={f.level ? `সকল ${LEVEL_LABEL[f.level]}` : "সকল ইউনিট"}
-          />
-        ) : (
-          <Select disabled>
-            <option>…</option>
-          </Select>
-        )}
-        <div className="flex gap-2">
-          <Select aria-label="অবস্থা" value={f.status} onChange={(e) => setParams({ status: e.target.value === "ACTIVE" ? null : e.target.value })}>
-            <option value="ACTIVE">সক্রিয়</option>
-            <option value="INACTIVE">নিষ্ক্রিয়</option>
-            <option value="PROMOTED">স্তর পরিবর্তিত</option>
-            <option value="ALL">সকল অবস্থা</option>
-          </Select>
-          <Select aria-label="সাজানো" value={f.sort} onChange={(e) => setParams({ sort: e.target.value === "unit" ? null : e.target.value })}>
-            <option value="unit">নির্ধারিত ক্রম</option>
-            <option value="name">নাম অনুযায়ী</option>
-            <option value="joiningDate">যোগদান অনুযায়ী</option>
-          </Select>
-        </div>
+        {/* A unit chosen from "ইউনিটভিত্তিক সংখ্যা" (the link carries it); otherwise the whole list. */}
         {f.unitId && (
-          <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2 lg:col-span-4">
-            <input type="checkbox" className="size-4 accent-brand-700" checked={f.direct} onChange={(e) => setParams({ direct: e.target.checked })} />
-            শুধু এই ইউনিটে সরাসরি যুক্ত (অধীনস্থ ইউনিট বাদে)
-          </label>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+            <span>ইউনিট: {units?.find((u) => u.id === f.unitId)?.path ?? "…"}</span>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="size-4 accent-brand-700" checked={f.direct} onChange={(e) => setParams({ direct: e.target.checked })} />
+              শুধু এই ইউনিটে সরাসরি যুক্ত
+            </label>
+            <button className="text-brand-700 underline" onClick={() => setParams({ unitId: null, direct: null, level: null })}>
+              সবাইকে দেখুন
+            </button>
+          </div>
         )}
       </Card>
 
@@ -352,6 +324,19 @@ export function MembersList({ ledger, scopeLevel }: { ledger: LedgerKey; scopeLe
           </div>
         </div>
       )}
+
+      {/* Inactive people are not in the list; reach them here (e.g. to reactivate). */}
+      <div className="text-center text-sm">
+        {f.status === "ACTIVE" ? (
+          <button className="text-slate-500 underline hover:text-brand-700" onClick={() => setParams({ status: "INACTIVE" })} data-testid="show-inactive">
+            নিষ্ক্রিয় {label}দের দেখুন
+          </button>
+        ) : (
+          <button className="text-slate-500 underline hover:text-brand-700" onClick={() => setParams({ status: null })} data-testid="show-active">
+            সক্রিয় {label}দের তালিকায় ফিরুন
+          </button>
+        )}
+      </div>
 
       {units && dialog?.kind === "add" && (
         <MemberFormDialog ledger={ledger} units={units} defaultUnitId={f.unitId} onClose={() => setDialog(null)} onSaved={done} />

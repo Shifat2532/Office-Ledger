@@ -241,6 +241,10 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     expect(tables).toBe(columnChunks(n).length); // A4 portrait: wide reports are split into several tables
     expect(tables).toBeGreaterThanOrEqual(2);
     expect(html).toContain('class="month"');
+    // A thick black line where the second month starts.
+    expect(html).toContain("border-left: 2pt solid #000");
+    expect(html).toMatch(/class="month ms"/);
+    expect(html).toMatch(/<td class="c [pvalnuf]* ?ms"/);
   }, 60_000);
 
   it("Excel: formatted sheet with AutoFilter, frozen panes, header rows, summary, notes and legend", async () => {
@@ -260,6 +264,13 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     const dataRow = flat.find((r) => r.includes("আব্দুল্লাহ আল মাহমুদ"))!;
     expect(dataRow).toContain("✓•"); // লেট
     expect(dataRow).toContain("✓"); // উপস্থিত
+    // Month line: the first column of the second month has a medium black left border.
+    let personRow = 0;
+    ws.eachRow((row, i) => {
+      if ((row.values as unknown[]).includes("আব্দুল্লাহ আল মাহমুদ")) personRow = i;
+    });
+    const lefts = [...Array(ws.columnCount).keys()].map((i) => ws.getRow(personRow).getCell(i + 1).border?.left?.style);
+    expect(lefts.filter((x) => x === "medium").length).toBe(1);
     expect(dataRow).not.toContain("P");
     const notes = wb.getWorksheet("কর্মসূচি-পরামর্শ-সিদ্ধান্ত")!;
     expect(notes.getRow(2).getCell(5).value).toBe("নিয়মিত উপস্থিত থাকুন");

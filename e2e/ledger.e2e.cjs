@@ -112,13 +112,8 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.waitForSelector('text=পাতা ২ / ২');
   await p.waitForSelector('tbody td:text-is("২৬")');
   assert((await p.locator('tbody tr').count()) === 9, 'page 2 has 9 rows');
-  await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', 'WARD');
-  await p.waitForSelector('text=মোট ১৯ জন');
-  log('ok level=WARD → 19');
-  await p.locator('select').filter({ hasText: 'সকল ওয়ার্ড' }).selectOption({ label: 'উত্তর থানা / ইসিই' });
-  await p.waitForSelector('text=মোট ৪ জন');
-  log('ok unit=ইসিই → 4');
-  await p.selectOption('select[aria-label="সাংগঠনিক স্তর"]', '');
+  // Only the search box: no level / unit / status / order filters.
+  assert((await p.locator('main select:not([aria-label="প্রতি পাতায়"])').count()) === 0, 'list page: search only, no filter boxes');
   await p.fill('input[aria-label="খুঁজুন"]', 'বান্না');
   await p.waitForSelector('text=মোট ১ জন');
   assert(await p.locator('td >> text=হাসানুল বান্না').count() === 1, 'search works (the duplicate import row was skipped)');
@@ -193,15 +188,25 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   await p.fill('#de-reason', 'অন্যত্র চলে গেছেন');
   await p.click('role=dialog >> button:has-text("নিষ্ক্রিয় করুন")');
   await p.waitForSelector('button:has-text("পুনরায় সক্রিয়")');
-  await p.goto(base + '/ledger/sathi/members?status=INACTIVE');
+  await p.goto(base + '/ledger/sathi/members');
+  await p.waitForSelector('text=মোট ৩২ জন');
+  await p.click('[data-testid=show-inactive]');
   await p.waitForSelector('text=মোট ১ জন');
-  log('ok inactive filter');
+  assert(await p.locator('a:has-text("বিদ্যুৎ আলী")').count() >= 1, 'inactive people reachable from the list (to reactivate)');
+  await p.click('[data-testid=show-active]');
+  await p.waitForSelector('text=মোট ৩২ জন');
 
   // ---- by-unit counts
   await p.goto(base + '/ledger/sathi/by-unit');
   await p.waitForSelector('text=মোট ৩২');
   await p.screenshot({ path: S + 'by-unit.png', fullPage: true });
   log('ok by-unit total 32 active sathi');
+  // A unit's count opens the list for that unit, with a way back to everyone.
+  await Promise.all([p.waitForURL('**/members?unitId=**'), p.locator('main a[href*="members?unitId="]').first().click()]);
+  await p.waitForSelector('text=ইউনিট:');
+  await p.click('button:has-text("সবাইকে দেখুন")');
+  await p.waitForSelector('text=মোট ৩২ জন');
+  assert(true, 'unit from ইউনিটভিত্তিক সংখ্যা is shown and can be cleared');
 
   // ---- mobile
   const m = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
