@@ -4,6 +4,19 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const S = __dirname + '/.output/';
+
+// Numbered-box list input (one item per box): replace its content with `text` (lines).
+async function fillLines(page, tid, text) {
+  const w = page.locator(`[data-testid="${tid}"]`);
+  const items = w.locator(`[data-testid="${tid}-item"]`);
+  while ((await items.count()) > 1) await w.locator('button[aria-label$="মুছুন"]').last().click();
+  await items.first().fill('');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i) { await items.nth(i - 1).press('Enter'); await items.nth(i).waitFor(); }
+    await items.nth(i).fill(lines[i]);
+  }
+}
 fs.mkdirSync(S, { recursive: true });
 const base = process.env.BASE_URL || 'http://localhost:3000';
 const user = 'fd' + Date.now().toString(36);
@@ -42,17 +55,23 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
 
   // ---- units per ledger (each ledger has its own list; names may repeat across ledgers)
   await p.waitForSelector('[data-testid=units-tab-SODOSSO]');
-  await p.fill('#unit-names', 'ইউনিট ১\nইউনিট ২');
+  // Unit names are written one per numbered box (১. ২. …); Enter adds the next box.
+  await fillLines(p, 'unit-names', 'ইউনিট ১\nইউনিট ২');
+  assert((await p.locator('[data-testid=unit-names] li').allTextContents()).map((x) => x.trim().slice(0, 2)).join('|') === '১.|২.', 'unit name boxes are numbered ১. ২.');
+  assert((await p.textContent('[data-testid=add-units]')).includes('২টি ইউনিট যোগ করুন'), 'button says how many units will be added');
+  await p.screenshot({ path: S + 'units-boxes.png' });
   await p.click('[data-testid=add-units]');
   await p.waitForSelector('text=২টি ইউনিট যুক্ত হয়েছে');
   await p.click('[data-testid=units-tab-SATHI]');
-  await p.fill('#unit-names', 'ইউনিট ১\nইউনিট ২\nইউনিট ৩');
+  await fillLines(p, 'unit-names', 'ইউনিট ১\nইউনিট ২\nভুল\nইউনিট ৩');
+  await p.locator('[data-testid=unit-names] button[aria-label="৩ নম্বর মুছুন"]').click();
+  assert(await p.getAttribute('[data-testid=unit-names]', 'data-value') === 'ইউনিট ১\nইউনিট ২\nইউনিট ৩', 'a box can be removed with ×');
   await p.click('[data-testid=add-units]');
   await p.waitForSelector('text=৩টি ইউনিট যুক্ত হয়েছে');
   await p.waitForFunction(() => document.querySelectorAll('[data-testid=unit-name]').length === 3); // the list reloads after the toast
   const sathiUnits = await p.locator('[data-testid=unit-name]').allTextContents();
   assert(JSON.stringify(sathiUnits) === JSON.stringify(['ইউনিট ১', 'ইউনিট ২', 'ইউনিট ৩']), 'সাথী: 3 units (same names as সদস্য allowed)');
-  await p.fill('#unit-names', 'ইউনিট ১');
+  await fillLines(p, 'unit-names', 'ইউনিট ১');
   await p.click('[data-testid=add-units]');
   await p.waitForSelector('text=ইতোমধ্যে আছে');
   assert(true, 'duplicate name inside one ledger refused');

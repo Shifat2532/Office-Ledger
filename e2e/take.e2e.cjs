@@ -3,6 +3,19 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const S = __dirname + '/.output/';
+
+// Numbered-box list input (one item per box): replace its content with `text` (lines).
+async function fillLines(page, tid, text) {
+  const w = page.locator(`[data-testid="${tid}"]`);
+  const items = w.locator(`[data-testid="${tid}-item"]`);
+  while ((await items.count()) > 1) await w.locator('button[aria-label$="মুছুন"]').last().click();
+  await items.first().fill('');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i) { await items.nth(i - 1).press('Enter'); await items.nth(i).waitFor(); }
+    await items.nth(i).fill(lines[i]);
+  }
+}
 fs.mkdirSync(S, { recursive: true });
 const base = process.env.BASE_URL || 'http://localhost:3000';
 const user = 'tk' + Date.now().toString(36);
@@ -92,9 +105,12 @@ const [Y, M] = today.split('-').map(Number);
 
   // ---- কর্মসূচি / পরামর্শ / সিদ্ধান্ত: three boxes, one item per line, saved with the marks
   const box = (k) => p.locator(`[data-testid=take-note-${k}]`);
-  await box('KORMOSUCHI').fill('সাপ্তাহিক কুরআন ক্লাস\n\nদাওয়াতি কাজ');
-  await box('SIDDHANTO').fill('পরের বৈঠক শুক্রবার');
-  assert(await p.locator('[data-testid=take-notes] textarea').count() === 3, 'কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ boxes on the attendance page');
+  const val = (k) => box(k).getAttribute('data-value');
+  await fillLines(p, 'take-note-KORMOSUCHI', 'সাপ্তাহিক কুরআন ক্লাস\n\nদাওয়াতি কাজ');
+  await fillLines(p, 'take-note-SIDDHANTO', 'পরের বৈঠক শুক্রবার');
+  assert((await box('KORMOSUCHI').locator('li').allTextContents()).map((x) => x.trim().slice(0, 2)).join('|') === '১.|২.|৩.', 'কর্মসূচি written in numbered boxes ১. ২. ৩.');
+  await p.locator('[data-testid=take-notes]').screenshot({ path: S + 'take-notes-boxes.png' });
+  assert(await p.locator('[data-testid=take-notes] [data-testid^=take-note-][data-value]').count() === 3, 'কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ boxes on the attendance page');
 
   // ---- save
   await p.click('[data-testid=take-save]');
@@ -117,10 +133,10 @@ const [Y, M] = today.split('-').map(Number);
   assert(await row(0).locator('[data-testid=mark-PRESENT]').getAttribute('aria-checked') === 'true' && await row(0).locator('[data-testid=mark-late]').isChecked() && await row(0).locator('[data-testid=mark-note]').inputValue() === '১০ মিনিট দেরি', 'উপস্থিত + লেট + মন্তব্য kept');
   assert(await row(1).locator('[data-testid=mark-LEAVE]').getAttribute('aria-checked') === 'true' && await row(1).locator('[data-testid=mark-note]').inputValue() === 'অসুস্থ', 'ছুটি + মন্তব্য kept');
   assert(await row(2).locator('[data-testid=mark-ABSENT]').getAttribute('aria-checked') === 'true', 'অনুপস্থিত kept');
-  assert(await box('KORMOSUCHI').inputValue() === 'সাপ্তাহিক কুরআন ক্লাস\nদাওয়াতি কাজ' && await box('SIDDHANTO').inputValue() === 'পরের বৈঠক শুক্রবার' && await box('PORAMORSHO').inputValue() === '', 'কর্মসূচি / সিদ্ধান্ত kept with the programme (blank lines dropped)');
+  assert((await val('KORMOSUCHI')) === 'সাপ্তাহিক কুরআন ক্লাস\nদাওয়াতি কাজ' && (await val('SIDDHANTO')) === 'পরের বৈঠক শুক্রবার' && (await val('PORAMORSHO')) === '', 'কর্মসূচি / সিদ্ধান্ত kept with the programme (blank lines dropped)');
 
   // ---- only a note changed: save is enabled and saves it
-  await box('PORAMORSHO').fill('সময়মতো আসুন');
+  await fillLines(p, 'take-note-PORAMORSHO', 'সময়মতো আসুন');
   assert(!(await p.isDisabled('[data-testid=take-save]')), 'a changed note alone can be saved');
   await p.click('[data-testid=take-save]');
   await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');

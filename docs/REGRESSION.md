@@ -452,3 +452,13 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
   - removed the "নিষ্ক্রিয় …দের দেখুন" link
   - Server behaviour and existing data are unchanged: anyone made inactive earlier stays as they were.
 - No database change.
+
+## Numbered boxes for unit names and কর্মসূচি / পরামর্শ / সিদ্ধান্ত
+
+- The ইউনিট page's "নতুন ইউনিট" field and the attendance page's কর্মসূচি / পরামর্শসমূহ / সিদ্ধান্তসমূহ are now numbered boxes (১. ২. ৩. …), one item per box, instead of a free text area.
+  - **Enter** or "+ আরেকটি" adds a box below.
+  - **×** removes a box; Backspace in an empty box also removes it.
+  - Pasting several lines fills several boxes.
+- The unit button shows how many will be added ("৩টি ইউনিট যোগ করুন").
+- A read-only (locked) programme shows the items as a numbered list.
+- Stored values and parsing are unchanged (same newline-separated text). No database change.

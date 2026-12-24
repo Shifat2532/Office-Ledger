@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
 import { LEDGER_TITLE as LEDGER_LABEL, LEDGER_TYPES, type LedgerKey } from "@/lib/org-levels";
 import { Button, Card, Spinner } from "@/components/ui";
+import { NumberedLines } from "@/components/numbered-lines";
 import { RemoveDialog, RenameDialog, RestoreDialog, type Impact, type Unit } from "./structure-manager";
 
 type Ledger = LedgerKey;
@@ -144,20 +145,19 @@ export function LedgerUnitsManager() {
       </Card>
 
       <Card className="space-y-2 p-4">
-        <label htmlFor="unit-names" className="text-sm font-medium text-slate-700">
-          {LEDGER_LABEL[ledger]} লেজারে নতুন ইউনিট
-        </label>
-        <textarea
-          id="unit-names"
-          rows={3}
-          value={names}
-          onChange={(e) => setNames(e.target.value)}
-          placeholder={"প্রতি লাইনে একটি নাম, যেমন:\nইউনিট ১\nইউনিট ২"}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200 focus:outline-none"
-        />
+        <div>
+          <label htmlFor="unit-names" className="text-sm font-medium text-slate-700">
+            {LEDGER_LABEL[ledger]} লেজারে নতুন ইউনিট
+          </label>
+          <p className="text-xs text-slate-500">প্রতিটি বক্সে একটি ইউনিটের নাম লিখুন। আরও ইউনিট দিতে Enter চাপুন বা নিচের বোতাম ব্যবহার করুন।</p>
+        </div>
+        <NumberedLines id="unit-names" testId="unit-names" value={names} onChange={setNames} placeholder="ইউনিটের নাম (যেমন: ইউনিট {n})" addLabel="আরেকটি ইউনিট" />
         <div className="flex justify-end">
           <Button onClick={() => void add()} loading={adding} disabled={!names.trim() || !root} data-testid="add-units">
-            <Plus className="size-4" /> যোগ করুন
+            <Plus className="size-4" /> {(() => {
+              const n = names.split(/\n|,/).map((x) => x.trim()).filter(Boolean).length;
+              return n > 1 ? `${toBnDigits(n)}টি ইউনিট যোগ করুন` : "যোগ করুন";
+            })()}
           </Button>
         </div>
       </Card>

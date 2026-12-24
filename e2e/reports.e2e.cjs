@@ -5,6 +5,19 @@ const ExcelJS = require('exceljs');
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 const S = __dirname + '/.output/';
+
+// Numbered-box list input (one item per box): replace its content with `text` (lines).
+async function fillLines(page, tid, text) {
+  const w = page.locator(`[data-testid="${tid}"]`);
+  const items = w.locator(`[data-testid="${tid}-item"]`);
+  while ((await items.count()) > 1) await w.locator('button[aria-label$="মুছুন"]').last().click();
+  await items.first().fill('');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i) { await items.nth(i - 1).press('Enter'); await items.nth(i).waitFor(); }
+    await items.nth(i).fill(lines[i]);
+  }
+}
 fs.mkdirSync(S, { recursive: true });
 const base = process.env.BASE_URL || 'http://localhost:3000';
 const user = 'rp' + Date.now().toString(36);
@@ -74,9 +87,9 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   const s1Date = D > 1 ? first : today;
   await p.goto(base + `/ledger/sathi?programme=${prog.id}&date=${s1Date}`);
   await p.waitForSelector('[data-testid=take-notes]');
-  await p.fill('[data-testid=take-note-KORMOSUCHI]', 'মাসিক সাথী বৈঠক নিয়মিত আয়োজন\nসাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ');
-  await p.fill('[data-testid=take-note-PORAMORSHO]', 'সময়মতো উপস্থিত হতে হবে');
-  await p.fill('[data-testid=take-note-SIDDHANTO]', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার');
+  await fillLines(p, 'take-note-KORMOSUCHI', 'মাসিক সাথী বৈঠক নিয়মিত আয়োজন\nসাপ্তাহিক কুরআন ক্লাস ও প্রশিক্ষণ');
+  await fillLines(p, 'take-note-PORAMORSHO', 'সময়মতো উপস্থিত হতে হবে');
+  await fillLines(p, 'take-note-SIDDHANTO', 'পরবর্তী বৈঠক মাসের প্রথম শুক্রবার');
   await p.click('[data-testid=take-save]');
   await p.waitForSelector('[data-testid=take-missing]');
   const missingText = await p.textContent('[data-testid=take-missing]');

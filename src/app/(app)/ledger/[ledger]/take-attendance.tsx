@@ -9,6 +9,7 @@ import { BN_MONTHS, toBnDigits } from "@/lib/bn";
 import { endOfNextMonthISO, todayISO } from "@/lib/dates";
 import { LEDGER_LABEL, LEDGER_TITLE, type LedgerKey } from "@/lib/org-levels";
 import { Alert, Button, Card, DateInput, Field, Input, Modal, Select, Spinner } from "@/components/ui";
+import { NumberedLines } from "@/components/numbered-lines";
 import { ledgerApi } from "@/components/ledger/shared";
 
 type Status = "PRESENT" | "LATE" | "LEAVE" | "ABSENT";
@@ -24,10 +25,10 @@ type Sheet = {
   notes: Record<NoteKind, string[]>;
 };
 type NoteKind = "KORMOSUCHI" | "PORAMORSHO" | "SIDDHANTO";
-const NOTE_BOXES: { key: NoteKind; title: string }[] = [
-  { key: "KORMOSUCHI", title: "কর্মসূচি" },
-  { key: "PORAMORSHO", title: "পরামর্শসমূহ" },
-  { key: "SIDDHANTO", title: "সিদ্ধান্তসমূহ" },
+const NOTE_BOXES: { key: NoteKind; title: string; item: string }[] = [
+  { key: "KORMOSUCHI", title: "কর্মসূচি", item: "কর্মসূচি" },
+  { key: "PORAMORSHO", title: "পরামর্শসমূহ", item: "পরামর্শ" },
+  { key: "SIDDHANTO", title: "সিদ্ধান্তসমূহ", item: "সিদ্ধান্ত" },
 ];
 const noteText = (lines: string[]) => lines.join("\n");
 const noteLines = (text: string) =>
@@ -470,20 +471,19 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
                 <Card className="space-y-3 p-3">
                   <div>
                     <h2 className="font-semibold">কর্মসূচি, পরামর্শ ও সিদ্ধান্ত</h2>
-                    <p className="text-xs text-slate-500">এই প্রোগ্রামের জন্য; প্রতি লাইনে একটি বিষয় লিখুন। উপস্থিতির সাথে একই বোতামে সংরক্ষিত হবে এবং রিপোর্টে দেখাবে।</p>
+                    <p className="text-xs text-slate-500">এই প্রোগ্রামের জন্য; প্রতিটি বক্সে একটি বিষয় লিখুন (আরও যোগ করতে Enter বা “আরেকটি” চাপুন)। উপস্থিতির সাথে একই বোতামে সংরক্ষিত হবে এবং রিপোর্টে দেখাবে।</p>
                   </div>
                   <div className="grid gap-3 md:grid-cols-3">
                     {NOTE_BOXES.map((b) => (
                       <Field key={b.key} label={b.title} htmlFor={`ta-note-${b.key}`}>
-                        <textarea
+                        <NumberedLines
                           id={`ta-note-${b.key}`}
-                          rows={4}
                           value={notes[b.key]}
-                          disabled={readOnly}
-                          placeholder={readOnly ? "—" : "প্রতি লাইনে একটি…"}
-                          onChange={(ev) => setNotes((n) => ({ ...n, [b.key]: ev.target.value }))}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-600"
-                          data-testid={`take-note-${b.key}`}
+                          disabled={!!readOnly}
+                          placeholder={`${b.item} {n}`}
+                          addLabel="আরেকটি"
+                          onChange={(v) => setNotes((n) => ({ ...n, [b.key]: v }))}
+                          testId={`take-note-${b.key}`}
                         />
                       </Field>
                     ))}
