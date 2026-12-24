@@ -1,7 +1,8 @@
 "use client";
 
 import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
-import { Loader2, X } from "lucide-react";
+import { CalendarDays, Loader2, X } from "lucide-react";
+import { formatBnDate } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline";
@@ -36,6 +37,43 @@ export const Button = forwardRef<
     </button>
   );
 });
+
+/**
+ * Date field shown as দিন/মাস/বছর (e.g. ২৪/১২/২০২৬) whatever the phone's language.
+ * The browser's own date picker sits invisibly on top, so a tap opens it.
+ */
+export function DateInput({ className, invalid, value, disabled, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value"> & { value: string; invalid?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "relative flex h-10 w-full items-center justify-between gap-2 rounded-lg border bg-white px-3 text-sm text-slate-900 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-600/20",
+        invalid ? "border-rose-400" : "border-slate-300",
+        disabled && "bg-slate-50 text-slate-500",
+        className,
+      )}
+    >
+      <span data-testid="date-display" className={cn(!value && "text-slate-400")}>
+        {value ? formatBnDate(value) : "দিন/মাস/বছর"}
+      </span>
+      <CalendarDays className="size-4 shrink-0 text-slate-500" aria-hidden />
+      <input
+        type="date"
+        value={value}
+        disabled={disabled}
+        aria-invalid={invalid || undefined}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker?.();
+          } catch {
+            /* not supported: the native field takes the tap */
+          }
+        }}
+        {...rest}
+      />
+    </div>
+  );
+}
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...rest }, ref) {

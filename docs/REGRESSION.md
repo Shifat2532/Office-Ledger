@@ -427,3 +427,28 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
   - Lighter Chromium flags (`--disable-gpu`, `--renderer-process-limit=1`) did not help, and `--single-process` hung.
   - On a 512 MB host, 15 pages is above the limit, so the value is left to the operator.
 - No database change.
+
+## Day-first dates, closing dua, আনুগত্যের হার, multi-month PDF as totals, no "inactive" option
+
+- **Dates** are shown day first: দিন/মাস/বছর, e.g. ২৪/১২/২০২৬.
+  - Applies to member lists, the person page, sessions and programmes.
+  - Date fields show the date the same way whatever the phone's language; tapping one opens the phone's own calendar.
+  - Excel uses dd/mm/yyyy for the oath date and for programme dates. Imports accept DD/MM/YYYY as before, and also YYYY-MM-DD.
+- **After saving attendance** a window shows the closing dua of the gathering:
+  - সুবহানাকা আল্লাহুম্মা ওয়া বিহামদিকা …, in Arabic and Bangla, with its meaning
+  - "জাযাকাল্লাহু খাইরান!"
+  - It closes with "আমীন". Any earlier "সংরক্ষণ হয়নি …" message is cleared on a successful save.
+- **আনুগত্যের হার** is a new column on the report page, the PDF/print and the Excel file, for one month or several.
+  - Rate = (উপস্থিত incl. লেট + ছুটি) ÷ (উপস্থিত + ছুটি + ছুটি ছাড়া অনুপস্থিত).
+  - Only absence without leave lowers it; a programme not yet marked counts neither way.
+  - Shown as a whole percent. "—" if nothing is recorded.
+- **Several months selected:** the PDF and print show one portrait table.
+  - Columns: unit, name, মোট প্রোগ্রাম, উপস্থিত, লেট, ছুটি, অনুপস্থিত, আনুগত্যের হার.
+  - There are no month-by-month programme columns, so the file is much smaller. The page estimate for the PDF limit follows this layout.
+  - The report page and the Excel file still show each programme.
+- **No "inactive" option:**
+  - removed the নিষ্ক্রিয় button on a person's page
+  - removed "নিষ্ক্রিয় করুন" for a selection
+  - removed the "নিষ্ক্রিয় …দের দেখুন" link
+  - Server behaviour and existing data are unchanged: anyone made inactive earlier stays as they were.
+- No database change.

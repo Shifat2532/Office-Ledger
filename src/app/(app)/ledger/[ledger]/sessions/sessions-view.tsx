@@ -9,7 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
 import { addDaysISO, formatBnDate, todayISO } from "@/lib/dates";
 import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
-import { Alert, Badge, Button, Card, Field, Input, Modal, Select, Spinner } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, Input, Modal, Select, Spinner, DateInput } from "@/components/ui";
 import { ledgerApi, ledgerPath, UnitSelect, useUnits } from "@/components/ledger/shared";
 import { PeriodSelector, type ProgrammeOption } from "@/components/ledger/period-selector";
 
@@ -349,7 +349,7 @@ function SessionForm({
           </Field>
         )}
         <Field label="তারিখ *" htmlFor="ss-date" hint={hasAttendance ? "উপস্থিতি নেওয়া হয়েছে, তাই তারিখ ও ইউনিট পরিবর্তন করা যায় না" : `${BN_MONTHS[month - 1]} মাসের মধ্যে`}>
-          <Input id="ss-date" type="date" min={min} max={monthEnd} value={heldOn} disabled={hasAttendance} onChange={(e) => setHeldOn(e.target.value)} />
+          <DateInput id="ss-date" min={min} max={monthEnd} value={heldOn} disabled={hasAttendance} onChange={(e) => setHeldOn(e.target.value)} />
         </Field>
         <Field label="সাংগঠনিক ইউনিট (কাদের উপস্থিতি নেওয়া হবে)" htmlFor="ss-unit">
           <UnitSelect id="ss-unit" units={units} value={orgUnitId} onChange={setUnit} placeholder="— ইউনিট —" />

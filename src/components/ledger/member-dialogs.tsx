@@ -6,7 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { monthStartISO, todayISO } from "@/lib/dates";
 import { toBnDigits } from "@/lib/bn";
 import { LEDGER_LABEL, ledgersForLevel, PROMOTION_LEDGERS, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
-import { Alert, Button, Field, Input, Modal, Select } from "@/components/ui";
+import { Alert, Button, Field, Input, Modal, Select, DateInput } from "@/components/ui";
 import { DuplicateList, ledgerApi, UnitSelect, type DuplicateCandidate, type Member, type UnitOption } from "./shared";
 
 function useSubmit() {
@@ -141,7 +141,7 @@ export function MemberFormDialog({
             </Field>
           )}
           <Field label="শপথের তারিখ *" htmlFor="mf-date" error={s.fields.joiningDate}>
-            <Input id="mf-date" type="date" max={todayISO()} value={form.joiningDate} onChange={set("joiningDate")} invalid={!!s.fields.joiningDate} />
+            <DateInput id="mf-date" max={todayISO()} value={form.joiningDate} onChange={set("joiningDate")} invalid={!!s.fields.joiningDate} />
           </Field>
           <p className="text-xs text-slate-500" data-testid="join-month-note">
             শপথের তারিখ থেকে এই তালিকায় থাকবেন; তার আগের প্রোগ্রাম তাঁর হিসাবে গণ্য হবে না।
@@ -188,7 +188,7 @@ export function TransferDialog({
           <UnitSelect id="tr-unit" units={units} value={orgUnitId} onChange={setUnit} />
         </Field>
         <Field label="কার্যকর তারিখ *" htmlFor="tr-date" error={s.fields.effectiveDate} hint="এই তারিখ থেকে নতুন ইউনিটে গণ্য হবে; আগের সময়ের ইতিহাস আগের ইউনিটেই থাকবে।">
-          <Input id="tr-date" type="date" max={todayISO()} value={effectiveDate} onChange={(e) => setDate(e.target.value)} />
+          <DateInput id="tr-date" max={todayISO()} value={effectiveDate} onChange={(e) => setDate(e.target.value)} />
         </Field>
       </div>
     </Modal>
@@ -216,7 +216,7 @@ export function DeactivateDialog({ memberIds, title, onClose, onDone }: { member
       <div className="space-y-4">
         {s.error && <Alert>{s.error}</Alert>}
         <Field label="কার্যকর তারিখ *" htmlFor="de-date" hint="এই তারিখ থেকে আর তালিকা ও উপস্থিতিতে গণ্য হবে না। আগের সব রেকর্ড অক্ষত থাকবে।">
-          <Input id="de-date" type="date" max={todayISO()} value={effectiveDate} onChange={(e) => setDate(e.target.value)} />
+          <DateInput id="de-date" max={todayISO()} value={effectiveDate} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label="কারণ (ঐচ্ছিক)" htmlFor="de-reason">
           <Input id="de-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -303,7 +303,7 @@ export function ChangeLedgerDialog({
           </Select>
         </Field>
         <Field label="কার্যকর তারিখ *" htmlFor="cl-date">
-          <Input id="cl-date" type="date" max={todayISO()} value={effectiveDate} onChange={(e) => setDate(e.target.value)} />
+          <DateInput id="cl-date" max={todayISO()} value={effectiveDate} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label="সাংগঠনিক ইউনিট" htmlFor="cl-unit">
           <UnitSelect id="cl-unit" units={units} value={orgUnitId} onChange={setUnit} />
@@ -336,7 +336,7 @@ export function ReactivateDialog({ member, units, onClose, onDone }: { member: M
           <UnitSelect id="ra-unit" units={units} value={orgUnitId} onChange={setUnit} />
         </Field>
         <Field label="পুনরায় যোগদানের তারিখ *" htmlFor="ra-date">
-          <Input id="ra-date" type="date" max={todayISO()} value={joiningDate} onChange={(e) => setDate(e.target.value)} />
+          <DateInput id="ra-date" max={todayISO()} value={joiningDate} onChange={(e) => setDate(e.target.value)} />
         </Field>
       </div>
     </Modal>

@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRightLeft, Pencil, RotateCcw, TrendingUp, UserX } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Pencil, RotateCcw, TrendingUp } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { formatBnDate } from "@/lib/dates";
 import { toBnDigits } from "@/lib/bn";
 import { LEDGER_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Alert, Badge, Button, Card, Spinner } from "@/components/ui";
 import { ledgerPath, StatusBadge, useUnits, type Member } from "@/components/ledger/shared";
-import { ChangeLedgerDialog, DeactivateDialog, MemberFormDialog, ReactivateDialog, TransferDialog } from "@/components/ledger/member-dialogs";
+import { ChangeLedgerDialog, MemberFormDialog, ReactivateDialog, TransferDialog } from "@/components/ledger/member-dialogs";
 
 type History = {
   person: { id: string; code: string; name: string; mobile: string | null; department: string | null; series: string | null };
@@ -27,7 +27,7 @@ type History = {
   }[];
 };
 
-type D = "edit" | "transfer" | "deactivate" | "reactivate" | "ledger" | null;
+type D = "edit" | "transfer" | "reactivate" | "ledger" | null;
 
 export function MemberDetail({ ledger, id, scopeLevel }: { ledger: LedgerKey; id: string; scopeLevel: OrgLevelKey }) {
   const router = useRouter();
@@ -88,9 +88,6 @@ export function MemberDetail({ ledger, id, scopeLevel }: { ledger: LedgerKey; id
                     <TrendingUp className="size-4" /> স্তর পরিবর্তন
                   </Button>
                 )}
-                <Button size="sm" variant="outline" className="text-rose-700" onClick={() => setDialog("deactivate")}>
-                  <UserX className="size-4" /> নিষ্ক্রিয়
-                </Button>
               </>
             ) : m.status === "INACTIVE" && !h.memberships.some((x) => x.status === "ACTIVE") ? (
               <Button size="sm" onClick={() => setDialog("reactivate")} disabled={!units}>
@@ -144,7 +141,6 @@ export function MemberDetail({ ledger, id, scopeLevel }: { ledger: LedgerKey; id
 
       {units && dialog === "edit" && <MemberFormDialog ledger={ledger} units={units} member={m} onClose={() => setDialog(null)} onSaved={refresh} />}
       {units && dialog === "transfer" && <TransferDialog units={units} memberIds={[m.id]} title="ইউনিট পরিবর্তন" onClose={() => setDialog(null)} onDone={refresh} />}
-      {dialog === "deactivate" && <DeactivateDialog memberIds={[m.id]} title={`${m.name} নিষ্ক্রিয় করুন`} onClose={() => setDialog(null)} onDone={refresh} />}
       {units && dialog === "reactivate" && <ReactivateDialog member={m} units={units} onClose={() => setDialog(null)} onDone={goTo} />}
       {units && dialog === "ledger" && <ChangeLedgerDialog member={m} units={units} scopeLevel={scopeLevel} onClose={() => setDialog(null)} onDone={goTo} />}
     </div>

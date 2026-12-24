@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { toBnDigits } from "@/lib/bn";
 import { monthStartISO, todayISO } from "@/lib/dates";
 import { LEDGER_LABEL, type LedgerKey } from "@/lib/org-levels";
-import { Alert, Button, Card, Input, Spinner } from "@/components/ui";
+import { Alert, Button, Card, Input, Spinner, DateInput } from "@/components/ui";
 import { DuplicateList, ledgerApi, ledgerPath, UnitSelect, useUnits, type DuplicateCandidate } from "@/components/ledger/shared";
 
 type Row = { key: number; orgUnitId: string; name: string; mobile: string; department: string; series: string; joiningDate: string };
@@ -86,7 +86,7 @@ export function BulkAdd({ ledger }: { ledger: LedgerKey }) {
                 <UnitSelect units={units} value={r.orgUnitId} onChange={(v) => update(r.key, { orgUnitId: v })} invalid={!!err("orgUnitId")} />
                 <label className="flex items-center gap-2 text-sm text-slate-600">
                   <span className="shrink-0">শপথের তারিখ</span>
-                  <Input type="date" aria-label={`সারি ${i + 1} শপথের তারিখ`} max={todayISO()} value={r.joiningDate} onChange={(e) => update(r.key, { joiningDate: e.target.value })} invalid={!!err("joiningDate")} />
+                  <DateInput aria-label={`সারি ${i + 1} শপথের তারিখ`} max={todayISO()} value={r.joiningDate} onChange={(e) => update(r.key, { joiningDate: e.target.value })} invalid={!!err("joiningDate")} />
                 </label>
               </div>
               {["orgUnitId", "name", "mobile", "joiningDate"].map((f) => err(f) && <p key={f} className="mt-1 text-xs text-rose-600">{err(f)}</p>)}

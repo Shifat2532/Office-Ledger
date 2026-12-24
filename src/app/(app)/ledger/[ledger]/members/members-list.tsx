@@ -12,11 +12,11 @@ import { formatBnDate } from "@/lib/dates";
 import { LEDGER_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Button, Card, Input, Select, Spinner } from "@/components/ui";
 import { ledgerApi, ledgerPath, StatusBadge, useUnits, type Member } from "@/components/ledger/shared";
-import { BulkEditDialog, DeactivateDialog, MemberFormDialog, TransferDialog } from "@/components/ledger/member-dialogs";
+import { BulkEditDialog, MemberFormDialog, TransferDialog } from "@/components/ledger/member-dialogs";
 import { DownloadLink } from "@/components/ledger/download-link";
 
 type ListResult = { items: Member[]; total: number; page: number; pageSize: number };
-type Dialog = { kind: "add" } | { kind: "edit"; member: Member } | { kind: "bulkEdit" } | { kind: "bulkTransfer" } | { kind: "bulkDeactivate" } | null;
+type Dialog = { kind: "add" } | { kind: "edit"; member: Member } | { kind: "bulkEdit" } | { kind: "bulkTransfer" } | null;
 
 export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLevelKey }) {
   const router = useRouter();
@@ -199,9 +199,6 @@ export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLeve
           <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "bulkTransfer" })} disabled={!units}>
             ইউনিট পরিবর্তন
           </Button>
-          <Button size="sm" variant="outline" className="text-rose-700" onClick={() => setDialog({ kind: "bulkDeactivate" })}>
-            নিষ্ক্রিয় করুন
-          </Button>
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             নির্বাচন বাতিল
           </Button>
@@ -326,18 +323,14 @@ export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLeve
         </div>
       )}
 
-      {/* Inactive people are not in the list; reach them here (e.g. to reactivate). */}
-      <div className="text-center text-sm">
-        {f.status === "ACTIVE" ? (
-          <button className="text-slate-500 underline hover:text-brand-700" onClick={() => setParams({ status: "INACTIVE" })} data-testid="show-inactive">
-            নিষ্ক্রিয় {label}দের দেখুন
-          </button>
-        ) : (
+      {/* There is no "inactive" list any more; an old link to one leads back here. */}
+      {f.status !== "ACTIVE" && (
+        <div className="text-center text-sm">
           <button className="text-slate-500 underline hover:text-brand-700" onClick={() => setParams({ status: null })} data-testid="show-active">
-            সক্রিয় {label}দের তালিকায় ফিরুন
+            {label} তালিকায় ফিরুন
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {units && dialog?.kind === "add" && (
         <MemberFormDialog ledger={ledger} units={units} defaultUnitId={f.unitId} onClose={() => setDialog(null)} onSaved={done} />
@@ -348,9 +341,6 @@ export function MembersList({ ledger }: { ledger: LedgerKey; scopeLevel: OrgLeve
       {dialog?.kind === "bulkEdit" && <BulkEditDialog memberIds={selectedIds} onClose={() => setDialog(null)} onDone={done} />}
       {units && dialog?.kind === "bulkTransfer" && (
         <TransferDialog units={units} memberIds={selectedIds} title={`${toBnDigits(selectedIds.length)} জনের ইউনিট পরিবর্তন`} onClose={() => setDialog(null)} onDone={done} />
-      )}
-      {dialog?.kind === "bulkDeactivate" && (
-        <DeactivateDialog memberIds={selectedIds} title={`${toBnDigits(selectedIds.length)} জনকে নিষ্ক্রিয় করুন`} onClose={() => setDialog(null)} onDone={done} />
       )}
     </div>
   );

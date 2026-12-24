@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { obedienceRate } from "@/lib/obedience";
 import path from "node:path";
 import type { Cell, Matrix } from "../services/reports";
 import type { NotesByKind } from "../services/reports";
@@ -42,7 +43,12 @@ const CELL_CLASS: Record<string, string> = { PRESENT: "p", LATE: "l", LEAVE: "v"
 const cellKey = (c: Cell) => (c === null ? "NA" : c);
 
 /** Per-person totals after the programme columns ("মোট প্রোগ্রাম" = programmes that applied to the person). */
-export const TOTAL_HEADS = ["মোট প্রোগ্রাম", "উপস্থিত", "লেট", "ছুটি", "অনুপস্থিত"];
+export const TOTAL_HEADS = ["মোট প্রোগ্রাম", "উপস্থিত", "লেট", "ছুটি", "অনুপস্থিত", "আনুগত্যের হার"];
+
+const rateText = (t: { present: number; leave: number; absent: number }) => {
+  const r = obedienceRate(t);
+  return r === null ? "—" : `${toBnDigits(r)}%`;
+};
 
 export type GroupLevel = OrgLevelKey | "" | "ALL";
 
@@ -167,7 +173,7 @@ export function renderReportHtml(
               return CELL_TITLE[key] ? `<td class="c ${CELL_CLASS[key]}${ms(k)}" title="${CELL_TITLE[key]}"></td>` : `<td class="c ${CELL_CLASS[key]}${ms(k)}">${CELL_TEXT[key]}</td>`;
             });
             const tots = isLast
-              ? `<td class="c">${toBnDigits(r.totals.total)}</td><td class="c b">${toBnDigits(r.totals.present)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
+              ? `<td class="c">${toBnDigits(r.totals.total)}</td><td class="c b">${toBnDigits(r.totals.present)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="c b">${rateText(r.totals)}</td><td class="cmt">${esc(commentText(m.sessions, r.comments))}</td>`
               : "";
             return `<tr>${grp}<td class="name"><span class="sn">${toBnDigits(serial)}.</span> ${esc(r.name)}</td>${cells.join("")}${tots}</tr>`;
           })
@@ -175,6 +181,24 @@ export function renderReportHtml(
       )
       .join("");
     return `<table class="grid"><thead>${head}${dateRow}${totalRow}</thead><tbody>${body || `<tr><td colspan="99" class="c">কোনো ${esc(ledger)} নেই</td></tr>`}</tbody></table>`;
+  };
+
+  // Several months: no per-programme columns, only each person's totals for the period.
+  const summaryTable = () => {
+    let serial = 0;
+    const body = groups
+      .map((g) =>
+        g.rows
+          .map((r, k) => {
+            serial++;
+            const grp = hasGroupCol && k === 0 ? `<td rowspan="${g.rows.length}" class="grp">${esc(g.label)}<br><span class="cnt">(${toBnDigits(g.rows.length)})</span></td>` : "";
+            return `<tr>${grp}<td class="name"><span class="sn">${toBnDigits(serial)}.</span> ${esc(r.name)}</td><td class="c">${toBnDigits(r.totals.total)}</td><td class="c b">${toBnDigits(r.totals.present)}</td><td class="c">${toBnDigits(r.totals.late)}</td><td class="c">${toBnDigits(r.totals.leave)}</td><td class="c">${toBnDigits(r.totals.absent)}</td><td class="c b">${rateText(r.totals)}</td></tr>`;
+          })
+          .join(""),
+      )
+      .join("");
+    const head = `<tr>${hasGroupCol ? `<th class="grp">${esc(groupHeader)}</th>` : ""}<th class="name">${esc(ledger)}দের নাম</th>${TOTAL_HEADS.map((h) => `<th class="tot">${h}</th>`).join("")}</tr>`;
+    return `<table class="grid totals-only" data-layout="summary"><thead>${head}</thead><tbody>${body || `<tr><td colspan="99" class="c">কোনো ${esc(ledger)} নেই</td></tr>`}</tbody></table>`;
   };
 
   const s = m.summary;
@@ -185,7 +209,7 @@ export function renderReportHtml(
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(LEDGER_TITLE[m.ledger])} কার্য বিবরণী</title>
 <style>
 ${fonts()}
-@page { size: A4 ${isLandscape(m.sessions.length) ? "landscape" : "portrait"}; margin: 10mm 9mm 12mm; }
+@page { size: A4 ${!multi && isLandscape(m.sessions.length) ? "landscape" : "portrait"}; margin: 10mm 9mm 12mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; font-family: "Times New Roman", "Liberation Serif", Tinos, "Kalpurush", serif; color: #111; font-size: 9.5pt; line-height: 1.35; }
 body { padding: 6mm; background: #fff; }
@@ -236,7 +260,7 @@ html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 <p>মোট ${esc(ledger)} সংখ্যাঃ ${toBnDigits(s.workforce)} জন</p>
 </div>
 ${filters ? `<div class="filters">${filters}</div>` : ""}
-<div class="tables">${chunks.map((c, i) => table(c, i === chunks.length - 1)).join("")}</div>
+<div class="tables">${multi ? summaryTable() : chunks.map((c, i) => table(c, i === chunks.length - 1)).join("")}</div>
 <div class="summary">
 <span>মোট প্রোগ্রাম: <b>${toBnDigits(s.sessions)}</b></span>
 <span>উপস্থিত (লেটসহ): <b>${toBnDigits(s.present)}</b></span>

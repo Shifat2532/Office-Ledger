@@ -239,7 +239,7 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     expect(await db.auditLog.count({ where: { action: "report.export" } })).toBe(1);
   }, 60_000);
 
-  it("PDF for a wide multi-month report splits columns and pages", async () => {
+  it("PDF for several months: only each person's totals and আনুগত্যের হার (no programme columns)", async () => {
     const { ctx, accountId, u, sathi } = await setup();
     for (let d = 1; d <= 18; d++) {
       const date = addDaysISO(LAST_MONTH, d - 1);
@@ -260,14 +260,17 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     const html = (await generateReport(ctx, "SATHI", "multi", "html", { months: `${ym(LY, LM)},${ym(Y, M)}` })).body as string;
     const n = ((await generateReport(ctx, "SATHI", "multi", "json", { months: `${ym(LY, LM)},${ym(Y, M)}` })).body as { sessions: unknown[] }).sessions.length;
     expect(n).toBeGreaterThan(COLS_IN_LAST_TABLE);
-    const tables = (html.match(/<table class="grid">/g) ?? []).length;
-    expect(tables).toBe(columnChunks(n).length); // A4 portrait: wide reports are split into several tables
-    expect(tables).toBeGreaterThanOrEqual(2);
-    expect(html).toContain('class="month"');
-    // A thick black line where the second month starts.
-    expect(html).toContain("border-left: 2pt solid #000");
-    expect(html).toMatch(/class="month ms"/);
-    expect(html).toMatch(/<td class="c [pvalnuf]* ?ms"/);
+    // One portrait table of totals instead of month-by-month programme columns.
+    expect(columnChunks(n).length).toBeGreaterThanOrEqual(2); // the per-programme layout would have needed several tables
+    expect((html.match(/<table class="grid">/g) ?? []).length).toBe(0);
+    expect((html.match(/data-layout="summary"/g) ?? []).length).toBe(1);
+    expect(html).toContain("size: A4 portrait");
+    expect(html).not.toContain('class="prog');
+    expect(html).not.toContain('class="month');
+    expect(html).not.toContain("প্রোগ্রামের তারিখঃ");
+    expect(html).toContain('<th class="tot">মোট প্রোগ্রাম</th><th class="tot">উপস্থিত</th><th class="tot">লেট</th><th class="tot">ছুটি</th><th class="tot">অনুপস্থিত</th><th class="tot">আনুগত্যের হার</th></tr>');
+    // A person row: name, then the six totals (last one a percentage).
+    expect(html).toMatch(/আব্দুল্লাহ আল মাহমুদ<\/td>(<td class="c(?: b)?">[০-৯]+<\/td>){5}<td class="c b">(?:[০-৯]+%|—)<\/td><\/tr>/);
   }, 60_000);
 
   it("Excel: formatted sheet with AutoFilter, frozen panes, header rows, summary, notes and legend", async () => {
@@ -283,7 +286,7 @@ describe("rendering: HTML preview, PDF and Excel", () => {
     const rows = ws.getSheetValues().filter(Boolean) as unknown[][];
     const flat = rows.map((r) => (r as unknown[]).filter((x) => x != null).map(String));
     expect(flat.some((r) => r.includes("মাস"))).toBe(true);
-    expect(flat.some((r) => r.includes("প্রোগ্রামের তারিখ") && r.includes(TODAY))).toBe(true);
+    expect(flat.some((r) => r.includes("প্রোগ্রামের তারিখ") && r.includes(`${TODAY.slice(8)}/${TODAY.slice(5, 7)}/${TODAY.slice(0, 4)}`))).toBe(true); // day/month/year
     const dataRow = flat.find((r) => r.includes("আব্দুল্লাহ আল মাহমুদ"))!;
     expect(dataRow).toContain("✓•"); // লেট
     expect(dataRow).toContain("✓"); // উপস্থিত

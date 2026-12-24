@@ -182,19 +182,23 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   assert(await p.locator('ol >> text=সাথী').count() >= 1 && await p.locator('ol >> text=সদস্য').count() >= 1, 'history shows সাথী and সদস্য periods');
   await p.screenshot({ path: S + 'member-history.png', fullPage: true });
 
-  // ---- deactivate someone + status filter
+  // ---- no "inactive" option in the app (person page, selection bar, list)
   await p.goto(base + '/ledger/sathi/members?q=বিদ্যুৎ');
   await p.click('td a:has-text("বিদ্যুৎ আলী")');
-  await p.click('button:has-text("নিষ্ক্রিয়")');
-  await p.fill('#de-reason', 'অন্যত্র চলে গেছেন');
-  await p.click('role=dialog >> button:has-text("নিষ্ক্রিয় করুন")');
-  await p.waitForSelector('button:has-text("পুনরায় সক্রিয়")');
+  await p.waitForSelector('button:has-text("সম্পাদনা")');
+  const bidyutId = p.url().split('/').pop();
+  assert(await p.locator('button:has-text("নিষ্ক্রিয়")').count() === 0, 'person page has no নিষ্ক্রিয় button');
   await p.goto(base + '/ledger/sathi/members');
-  await p.waitForSelector('text=মোট ৩২ জন');
-  await p.click('[data-testid=show-inactive]');
-  await p.waitForSelector('text=মোট ১ জন');
-  assert(await p.locator('a:has-text("বিদ্যুৎ আলী")').count() >= 1, 'inactive people reachable from the list (to reactivate)');
-  await p.click('[data-testid=show-active]');
+  await p.waitForSelector('text=মোট ৩৩ জন');
+  assert(await p.locator('[data-testid=show-inactive]').count() === 0 && await p.locator('text=নিষ্ক্রিয়').count() === 0, 'list has no "নিষ্ক্রিয় …দের দেখুন" link');
+  await p.locator('tbody input[type=checkbox]').first().check();
+  await p.waitForSelector('text=জন নির্বাচিত');
+  assert(await p.locator('button:has-text("নিষ্ক্রিয়")').count() === 0, 'selection bar has no নিষ্ক্রিয় করুন');
+  await p.locator('tbody input[type=checkbox]').first().uncheck();
+  // Data made inactive before this change is kept as it was (server side unchanged); later counts rely on one such person.
+  const de = await p.request.post(base + `/api/members/${bidyutId}/deactivate`, { headers: { origin: base }, data: { effectiveDate: new Date().toISOString().slice(0, 10), reason: 'অন্যত্র চলে গেছেন' } });
+  assert(de.ok(), `existing server behaviour unchanged (${de.status()})`);
+  await p.reload();
   await p.waitForSelector('text=মোট ৩২ জন');
 
   // ---- by-unit counts

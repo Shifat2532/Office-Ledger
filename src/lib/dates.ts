@@ -42,7 +42,14 @@ export function monthStartISO(iso: string): string {
   return `${iso.slice(0, 7)}-01`;
 }
 
+/** "YYYY-MM-DD" → "DD/MM/YYYY" (day first). */
+export function formatDMY(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+const BN = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+/** Shown dates: day/month/year in Bangla digits, e.g. "২৪/১২/২০২৬". */
 export function formatBnDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Intl.DateTimeFormat("bn-BD", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(toDate(iso));
+  return formatDMY(iso).replace(/[0-9]/g, (d) => BN[Number(d)]!);
 }

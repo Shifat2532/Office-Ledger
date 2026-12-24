@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { obedienceRate } from "@/lib/obedience";
 import { Fragment, useMemo } from "react";
 import { cn } from "@/lib/cn";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
@@ -61,7 +62,12 @@ export function UnitFilterSelect({ units, value, onChange }: { units: UnitInfo[]
  * narrow. From sm up the group column is the sticky one, as before.
  */
 /** Per-person columns after the programmes ("মোট প্রোগ্রাম" = programmes that applied to the person). */
-const TAIL = ["মোট প্রোগ্রাম", "উপস্থিত", "লেট", "ছুটি", "অনুপ.", "মন্তব্য"];
+const rateText = (t: { present: number; leave: number; absent: number }) => {
+  const r = obedienceRate(t);
+  return r === null ? "—" : `${toBnDigits(r)}%`;
+};
+
+const TAIL = ["মোট প্রোগ্রাম", "উপস্থিত", "লেট", "ছুটি", "অনুপ.", "আনুগত্যের হার", "মন্তব্য"];
 const GROUP_CELL = "max-w-28 border border-slate-200 px-2 sm:sticky sm:left-0 sm:z-10 sm:max-w-none";
 const NAME_CELL = "sticky left-0 z-10 max-w-40 border border-slate-200 px-2 sm:static sm:max-w-none sm:whitespace-nowrap";
 
@@ -199,6 +205,9 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.late)}</td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.leave)}</td>
                     <td className="border border-slate-200 px-2 text-center">{toBnDigits(r.totals.absent)}</td>
+                    <td className="border border-slate-200 px-2 text-center font-semibold whitespace-nowrap" data-testid="row-rate">
+                      {rateText(r.totals)}
+                    </td>
                     <td className="max-w-64 min-w-32 border border-slate-200 px-2 py-1 text-xs whitespace-normal text-slate-700" data-testid="row-comment">
                       {commentText(data.sessions, r.comments)}
                     </td>

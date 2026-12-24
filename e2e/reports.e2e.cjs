@@ -159,11 +159,25 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   await p.locator('[aria-label="মাস নির্বাচন"] button', { hasText: MONTHS[M - 1] }).click();
   await p.waitForSelector('[data-testid=matrix]');
   await p.screenshot({ path: S + 'p5-multi.png', fullPage: true });
+  // আনুগত্যের হার on the report page: (present + leave) / programmes.
+  assert(await p.locator('[data-testid=matrix] th', { hasText: 'আনুগত্যের হার' }).count() === 1, 'report page has an আনুগত্যের হার column');
+  const rates = await p.locator('[data-testid=row-rate]').allTextContents();
+  assert(rates.length > 0 && rates.every((x) => /^[০-৯]+%$|^—$/.test(x.trim())), `rates shown as percentages (${rates.slice(0, 4).join(', ')})`);
   await p.click('a:has-text("PDF প্রিভিউ")');
-  await p.frameLocator('iframe[title="রিপোর্ট প্রিভিউ"]').locator('table.grid').first().waitFor();
+  const fr = p.frameLocator('iframe[title="রিপোর্ট প্রিভিউ"]');
+  await fr.locator('table.grid').first().waitFor();
+  assert(await fr.locator('table[data-layout=summary]').count() === 1 && await fr.locator('th.prog').count() === 0 && await fr.locator('th.month').count() === 0, 'several months: PDF shows only totals per person, no month-wise programme columns');
+  const heads = (await fr.locator('table[data-layout=summary] th').allTextContents()).join('|');
+  assert(heads.endsWith('মোট প্রোগ্রাম|উপস্থিত|লেট|ছুটি|অনুপস্থিত|আনুগত্যের হার'), `columns after the name (${heads})`);
+  await p.screenshot({ path: S + 'p5-multi-preview.png' });
   const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('a:has-text("PDF ডাউনলোড")')]);
   await dl2.saveAs(S + 'p5-multi.pdf');
   assert(fs.readFileSync(S + 'p5-multi.pdf').subarray(0, 5).toString() === '%PDF-', 'multi-month PDF downloaded');
+  if (poppler) {
+    const t = execFileSync('pdftotext', [S + 'p5-multi.pdf', '-']).toString().replace(/\s+/g, '');
+    assert(t.includes('আনুগত্যেরহার') && !t.includes('প্রোগ্রামেরতারিখ'), 'multi-month PDF: আনুগত্যের হার, no programme dates');
+    execFileSync('pdftoppm', ['-png', '-r', '90', '-f', '1', '-l', '1', S + 'p5-multi.pdf', S + 'p5-multi-pdf']);
+  }
 
   // ---- mobile
   const m = await b.newContext({ viewport: { width: 390, height: 844 } });

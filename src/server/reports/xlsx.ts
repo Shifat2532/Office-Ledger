@@ -1,4 +1,6 @@
 import ExcelJS from "exceljs";
+import { formatDMY } from "@/lib/dates";
+import { obedienceRate } from "@/lib/obedience";
 import type { Matrix, NotesByKind } from "../services/reports";
 import { groupRows, monthsLabel, type GroupLevel } from "./html";
 import { BN_MONTHS } from "@/lib/bn";
@@ -35,7 +37,7 @@ export async function renderReportXlsx(
   const ws = wb.addWorksheet("রিপোর্ট", { pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const groupHeader = opts.groupLevel === "ALL" ? "ইউনিট" : opts.groupLevel ? LEVEL_LABEL[opts.groupLevel] : "ইউনিট";
   const fixed = ["ক্রম", groupHeader, `${ledger}দের নাম`];
-  const tail = ["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "মন্তব্য"];
+  const tail = ["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "আনুগত্যের হার", "মন্তব্য"];
   const nCols = fixed.length + m.sessions.length + tail.length;
 
   ws.addRow([`${LEDGER_TITLE[m.ledger]} কার্য বিবরণী — ${monthsLabel(m)}`]).font = { name: FONT, bold: true, size: 14 };
@@ -47,7 +49,7 @@ export async function renderReportXlsx(
   const headerRows: (string | null)[][] = [];
   if (multi) headerRows.push(["", "", "", "মাস", ...m.sessions.map((s) => `${BN_MONTHS[s.month - 1]} ${s.year}`), ...tail.map(() => "")]);
   headerRows.push(["", "", "", "প্রোগ্রাম", ...m.sessions.map((s) => s.programmeName + (s.title ? ` (${s.title})` : "")), ...tail.map(() => "")]);
-  headerRows.push(["", "", "", "প্রোগ্রামের তারিখ", ...m.sessions.map((s) => s.heldOn), ...tail.map(() => "")]);
+  headerRows.push(["", "", "", "প্রোগ্রামের তারিখ", ...m.sessions.map((s) => formatDMY(s.heldOn)), ...tail.map(() => "")]);
   headerRows.push(["", "", "", "মোট উপস্থিতি", ...m.sessionTotals.map((t, i) => (m.sessions[i]!.future ? "—" : `${t.present}/${t.total}`)), ...tail.map(() => "")]);
   headerRows.push([...fixed, ...m.sessions.map((s) => `${s.programmeName} ${s.heldOn.slice(8)}/${s.heldOn.slice(5, 7)}`), ...tail]);
   const firstHeader = ws.rowCount + 1;
@@ -73,6 +75,7 @@ export async function renderReportXlsx(
   // fill on each of up to ~500k cells). Same look, a fraction of the work.
   const textStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border };
   const centerStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border, alignment: { horizontal: "center" } };
+  const rateStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10, bold: true }, border, alignment: { horizontal: "center" }, numFmt: "0%" };
   const noteStyle: Partial<ExcelJS.Style> = { font: { name: FONT, size: 10 }, border, alignment: { wrapText: true, vertical: "top" } };
   const firstDataRow = ws.rowCount + 1;
   let serial = 0;
@@ -80,8 +83,9 @@ export async function renderReportXlsx(
     for (const r of g.rows) {
       serial++;
       const cells = r.cells.map((c) => TEXT[c === null ? "NA" : c]);
-      const row = ws.addRow([serial, g.label, r.name, ...cells, r.totals.total, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, commentText(m.sessions, r.comments)]);
-      for (let col = 1; col <= nCols; col++) row.getCell(col).style = col === nCols ? noteStyle : col > fixed.length ? centerStyle : textStyle;
+      const rate = obedienceRate(r.totals);
+      const row = ws.addRow([serial, g.label, r.name, ...cells, r.totals.total, r.totals.present, r.totals.late, r.totals.leave, r.totals.absent, rate === null ? "—" : rate / 100, commentText(m.sessions, r.comments)]);
+      for (let col = 1; col <= nCols; col++) row.getCell(col).style = col === nCols ? noteStyle : col === nCols - 1 ? rateStyle : col > fixed.length ? centerStyle : textStyle;
     }
   }
   const lastDataRow = ws.rowCount;
@@ -145,7 +149,7 @@ export async function renderReportXlsx(
   hdr.font = { bold: true };
   m.sessions.forEach((x, i) => {
     const t = m.sessionTotals[i]!;
-    sum.addRow([`${BN_MONTHS[x.month - 1]} ${x.year}`, x.programmeName, x.heldOn, x.unitName, t.present, t.late, t.leave, t.absent, t.unmarked, t.total]);
+    sum.addRow([`${BN_MONTHS[x.month - 1]} ${x.year}`, x.programmeName, formatDMY(x.heldOn), x.unitName, t.present, t.late, t.leave, t.absent, t.unmarked, t.total]);
   });
   sum.getRow(1).font = { bold: true };
   [3, 4, 5].forEach((c) => (sum.getColumn(c).width = 16));

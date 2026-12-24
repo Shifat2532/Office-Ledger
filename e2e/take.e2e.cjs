@@ -21,6 +21,7 @@ const [Y, M] = today.split('-').map(Number);
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   p.on('dialog', (d) => { dialogs++; d.dismiss(); });
   const H = { headers: { origin: base } };
+  const closeDua = async () => { await p.waitForSelector('[data-testid=closing-dua]'); await p.click('[data-testid=closing-dua-ok]'); await p.waitForSelector('[data-testid=closing-dua]', { state: 'detached' }); };
 
   // ---- account, two সাথী units, five people, one programme (API)
   let r = await p.request.post(base + '/api/auth/signup', { ...H, data: { level: 'SHAKHA', rootName: 'উপস্থিতি পরীক্ষা', username: user, password: 'secret123', confirmPassword: 'secret123', children: [] } });
@@ -99,6 +100,13 @@ const [Y, M] = today.split('-').map(Number);
   await p.click('[data-testid=take-save]');
   await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে');
   assert(await p.isDisabled('[data-testid=take-save]'), 'saved (nothing left to save)');
+  // The closing dua of the programme is shown after saving.
+  await p.waitForSelector('[data-testid=closing-dua]');
+  const dua = await p.textContent('[data-testid=closing-dua]');
+  assert(dua.includes('سُبْحَانَكَ اللَّهُمَّ') && dua.includes('সুবহানাকা আল্লাহুম্মা ওয়া বিহামদিকা') && dua.includes('জাযাকাল্লাহু খাইরান'), 'closing dua (Arabic + Bangla) and জাযাকাল্লাহু খাইরান shown after saving');
+  await p.screenshot({ path: S + 'take-dua.png' });
+  await closeDua();
+  assert(await p.locator('[data-testid=closing-dua]').count() === 0, 'dua closes with আমীন');
 
   // ---- open again: a fresh selection; the same programme + date opens the saved marks
   await p.reload(); await p.waitForSelector('#ta-programme');
@@ -117,6 +125,7 @@ const [Y, M] = today.split('-').map(Number);
   await p.click('[data-testid=take-save]');
   await p.waitForSelector('text=উপস্থিতি সংরক্ষিত হয়েছে >> nth=0');
   await p.waitForFunction(() => document.querySelector('[data-testid=take-save]')?.disabled);
+  await closeDua();
   const again = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${await p.inputValue('#ta-programme')}&date=${today}`)).json();
   assert(JSON.stringify(again.notes) === JSON.stringify({ KORMOSUCHI: ['সাপ্তাহিক কুরআন ক্লাস', 'দাওয়াতি কাজ'], PORAMORSHO: ['সময়মতো আসুন'], SIDDHANTO: ['পরের বৈঠক শুক্রবার'] }), 'notes saved on the server');
 
@@ -129,6 +138,7 @@ const [Y, M] = today.split('-').map(Number);
     p.click('[data-testid=take-save]'),
   ]);
   assert(saved.ok(), `correction saved (${saved.status()})`);
+  await closeDua();
   const rep = await (await p.request.get(base + `/api/ledgers/sathi/reports/monthly?year=${Y}&month=${M}`)).json();
   assert(rep.summary.present === 2 && rep.summary.late === 1 && rep.summary.leave === 2 && rep.summary.absent === 1, `report counts (P ${rep.summary.present}, লেট ${rep.summary.late}, ছুটি ${rep.summary.leave}, অ ${rep.summary.absent})`);
 
@@ -182,6 +192,7 @@ const [Y, M] = today.split('-').map(Number);
     p.click('[data-testid=take-save]'),
   ]);
   await p.waitForFunction(() => document.querySelector('[data-testid=take-save]')?.disabled);
+  await closeDua();
   const ahead = await (await p.request.get(base + `/api/ledgers/sathi/take?programmeId=${await p.inputValue('#ta-programme')}&date=${nextFirst}`)).json();
   assert(ahead.sessionId && ahead.rows[0].status === 'PRESENT' && ahead.readOnly === null, 'attendance taken ahead for next month is saved');
   const far = new Date(Date.UTC(Number(nextFirst.slice(0, 4)), Number(nextFirst.slice(5, 7)), 1)).toISOString().slice(0, 10);

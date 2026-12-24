@@ -231,11 +231,11 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     const q = { year: TODAY.slice(0, 4), month: String(Number(TODAY.slice(5, 7))) };
     const html = (await generateReport(a.ctx, "SATHI", "monthly", "html", q)).body as string;
     expect(html).toContain(
-      '<th rowspan="1" class="tot">মোট প্রোগ্রাম</th><th rowspan="1" class="tot">উপস্থিত</th><th rowspan="1" class="tot">লেট</th><th rowspan="1" class="tot">ছুটি</th><th rowspan="1" class="tot">অনুপস্থিত</th><th rowspan="1" class="cmt">মন্তব্য</th>',
+      '<th rowspan="1" class="tot">মোট প্রোগ্রাম</th><th rowspan="1" class="tot">উপস্থিত</th><th rowspan="1" class="tot">লেট</th><th rowspan="1" class="tot">ছুটি</th><th rowspan="1" class="tot">অনুপস্থিত</th><th rowspan="1" class="tot">আনুগত্যের হার</th><th rowspan="1" class="cmt">মন্তব্য</th>',
     );
     expect(html).not.toContain(">বাকি<");
     // জামাল: 2 programmes, present 1 (late), absent 1 → ২ | ১ | ১ | ০ | ১, no "১/২".
-    expect(html).toMatch(/জামাল<\/td>(<td[^>]*>[^<]*<\/td>){2}<td class="c">২<\/td><td class="c b">১<\/td><td class="c">১<\/td><td class="c">০<\/td><td class="c">১<\/td>/);
+    expect(html).toMatch(/জামাল<\/td>(<td[^>]*>[^<]*<\/td>){2}<td class="c">২<\/td><td class="c b">১<\/td><td class="c">১<\/td><td class="c">০<\/td><td class="c">১<\/td><td class="c b">৫০%<\/td>/);
     expect(html).not.toContain("১/২</td>");
     const x = await generateReport(a.ctx, "SATHI", "monthly", "xlsx", q);
     const wb = new ExcelJS.Workbook();
@@ -243,7 +243,12 @@ describe("উপস্থিতি নিন (pick programme + date, mark, save)
     const ws = wb.getWorksheet("রিপোর্ট")!;
     const vals: string[][] = [];
     ws.eachRow((row) => vals.push((row.values as unknown[]).slice(1).map((v) => String(v ?? ""))));
-    expect(vals.find((r) => r.includes("মোট প্রোগ্রাম"))!.slice(-6)).toEqual(["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "মন্তব্য"]);
-    expect(vals.find((r) => r.includes("জামাল"))!.slice(-6, -1)).toEqual(["2", "1", "1", "0", "1"]);
+    expect(vals.find((r) => r.includes("মোট প্রোগ্রাম"))!.slice(-7)).toEqual(["মোট প্রোগ্রাম", "উপস্থিত (লেটসহ)", "লেট", "ছুটি", "অনুপস্থিত", "আনুগত্যের হার", "মন্তব্য"]);
+    expect(vals.find((r) => r.includes("জামাল"))!.slice(-7, -1)).toEqual(["2", "1", "1", "0", "1", "0.5"]); // 50%: one of two
+    let rateFmt = "";
+    ws.eachRow((row) => {
+      if ((row.values as unknown[]).includes("জামাল")) rateFmt = row.getCell(row.cellCount - 1).numFmt;
+    });
+    expect(rateFmt).toBe("0%");
   });
 });

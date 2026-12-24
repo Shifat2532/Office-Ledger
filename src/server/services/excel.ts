@@ -74,7 +74,7 @@ function addDataSheet(wb: ExcelJS.Workbook, unitCount: number) {
     errorTitle: "অবৈধ ইউনিট",
     error: `'${UNITS_SHEET}' শিট থেকে একটি ইউনিট নির্বাচন করুন`,
   });
-  ws.getColumn("joiningDate").numFmt = "yyyy-mm-dd";
+  ws.getColumn("joiningDate").numFmt = "dd/mm/yyyy";
   return ws;
 }
 
@@ -86,7 +86,7 @@ function addInstructions(wb: ExcelJS.Workbook, ledger: LedgerType) {
     "",
     `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের নাম, ইউনিট ও শপথের তারিখ দিন।`,
     `২. 'সাংগঠনিক ইউনিট' ঘরে '${UNITS_SHEET}' শিটের নাম হুবহু লিখুন বা ড্রপডাউন থেকে বাছাই করুন।`,
-    "৩. তারিখ YYYY-MM-DD (যেমন 2026-09-15) অথবা DD/MM/YYYY ফরম্যাটে দিন।",
+    "৩. তারিখ দিন/মাস/বছর ফরম্যাটে দিন (যেমন 15/09/2026)।",
     "৪. Import শুধু নতুন জনশক্তি যোগ করে। কারও তথ্য বদলাতে অ্যাপে তাঁর পাতা ব্যবহার করুন।",
     "৫. Import করার আগে সম্পূর্ণ প্রিভিউ দেখানো হবে — নতুন, ডুপ্লিকেট ও ভুল আলাদাভাবে।",
   ];
@@ -296,11 +296,11 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
 
     const joining = values.joiningDate ? parseDateCell(values.joiningDate) : null;
     if (!values.joiningDate) errAt("joiningDate", "শপথের তারিখ আবশ্যক");
-    else if (!joining) errAt("joiningDate", "তারিখ বোঝা যায়নি (YYYY-MM-DD দিন)");
+    else if (!joining) errAt("joiningDate", "তারিখ বোঝা যায়নি (দিন/মাস/বছর দিন, যেমন 15/09/2026)");
     else if (joining > today) errAt("joiningDate", "শপথের তারিখ ভবিষ্যতের হতে পারে না");
 
     const transferDate = values.transferDate ? parseDateCell(values.transferDate) : null;
-    if (values.transferDate && !transferDate) errAt("transferDate", "তারিখ বোঝা যায়নি (YYYY-MM-DD দিন)");
+    if (values.transferDate && !transferDate) errAt("transferDate", "তারিখ বোঝা যায়নি (দিন/মাস/বছর দিন, যেমন 15/09/2026)");
 
     const code = values.code?.trim().toUpperCase();
     const base = { row, values, changes: [] as Change[], errors, duplicates: [] as DuplicateCandidate[], inFileDuplicates: [] as number[] };

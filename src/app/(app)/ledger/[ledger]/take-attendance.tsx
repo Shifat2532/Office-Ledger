@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { BN_MONTHS, toBnDigits } from "@/lib/bn";
 import { endOfNextMonthISO, todayISO } from "@/lib/dates";
 import { LEDGER_LABEL, LEDGER_TITLE, type LedgerKey } from "@/lib/org-levels";
-import { Alert, Button, Card, Field, Input, Select, Spinner } from "@/components/ui";
+import { Alert, Button, Card, DateInput, Field, Input, Modal, Select, Spinner } from "@/components/ui";
 import { ledgerApi } from "@/components/ledger/shared";
 
 type Status = "PRESENT" | "LATE" | "LEAVE" | "ABSENT";
@@ -93,6 +93,8 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
   const [noteOpen, setNoteOpen] = useState<Set<string>>(() => new Set());
   // People still unmarked when "সংরক্ষণ" was pressed (highlighted until they are marked).
   const [missing, setMissing] = useState<Set<string>>(() => new Set());
+  // After a successful save: the closing dua of the programme.
+  const [dua, setDua] = useState(false);
 
   // Next month, the current one and the 24 before it.
   const months = useMemo(() => {
@@ -231,7 +233,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
     const pending = sheet.rows.filter((r) => !edits[r.memberId]?.mark);
     if (pending.length) {
       setMissing(new Set(pending.map((r) => r.memberId)));
-      toast.error(`সংরক্ষণ হয়নি: ${namesText(pending.map((r) => r.name))} — এখনো উপস্থিতি নেওয়া বাকি`);
+      toast.error(`সংরক্ষণ হয়নি: ${namesText(pending.map((r) => r.name))} — এখনো উপস্থিতি নেওয়া বাকি`, { id: "take-missing" });
       document.querySelector(`[data-member="${pending[0]!.memberId}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -249,7 +251,11 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
         },
       });
       if (r.conflicts.length) toast.warning(`${toBnDigits(r.conflicts.length)} জনের তথ্য এর মধ্যে অন্য কেউ বদলেছেন। সর্বশেষ তথ্য দেখানো হলো, আবার দেখে নিন।`);
-      else toast.success("উপস্থিতি সংরক্ষিত হয়েছে");
+      else {
+        toast.dismiss("take-missing");
+        toast.success("উপস্থিতি সংরক্ষিত হয়েছে");
+        setDua(true);
+      }
       await load();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "সংরক্ষণ করা যায়নি");
@@ -279,7 +285,7 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
         <label className="sr-only" htmlFor="ta-date">
           তারিখ
         </label>
-        <Input id="ta-date" type="date" value={date} min={`${month}-01`} max={lastDay(month)} onChange={(e) => confirmLeave() && setDate(e.target.value)} />
+        <DateInput id="ta-date" value={date} min={`${month}-01`} max={lastDay(month)} onChange={(e) => confirmLeave() && setDate(e.target.value)} />
         <label className="sr-only" htmlFor="ta-programme">
           প্রোগ্রাম
         </label>
@@ -507,6 +513,33 @@ export function TakeAttendance({ ledger, initial }: { ledger: LedgerKey; initial
           )}
         </>
       ) : null}
+      <ClosingDua open={dua} onClose={() => setDua(false)} />
     </div>
+  );
+}
+
+/** Shown after attendance is saved: the dua for the end of a gathering (কাফফারাতুল মাজলিস). */
+function ClosingDua({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="উপস্থিতি সংরক্ষিত হয়েছে"
+      footer={
+        <Button onClick={onClose} data-testid="closing-dua-ok">
+          আমীন
+        </Button>
+      }
+    >
+      <div className="space-y-3 text-center" data-testid="closing-dua">
+        <p className="text-lg font-semibold text-brand-800">জাযাকাল্লাহু খাইরান!</p>
+        <p className="text-sm text-slate-500">প্রোগ্রাম শেষের দোয়া</p>
+        <p lang="ar" dir="rtl" className="text-2xl leading-loose text-slate-900">
+          سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ، أَشْهَدُ أَنْ لَا إِلَٰهَ إِلَّا أَنْتَ، أَسْتَغْفِرُكَ وَأَتُوبُ إِلَيْكَ
+        </p>
+        <p className="font-medium text-slate-800">সুবহানাকা আল্লাহুম্মা ওয়া বিহামদিকা, আশহাদু আল্লা ইলাহা ইল্লা আনতা, আসতাগফিরুকা ওয়া আতুবু ইলাইক।</p>
+        <p className="text-sm text-slate-600">অর্থ: হে আল্লাহ, আপনি পবিত্র, সকল প্রশংসা আপনার। আমি সাক্ষ্য দিচ্ছি, আপনি ছাড়া কোনো ইলাহ নেই। আমি আপনার কাছে ক্ষমা চাই এবং আপনার দিকেই ফিরে আসি।</p>
+      </div>
+    </Modal>
   );
 }

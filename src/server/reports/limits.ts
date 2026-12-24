@@ -19,13 +19,15 @@ export function pdfMaxPages(): number {
 }
 
 /** Estimated A4 pages: every column chunk repeats all rows. */
-export function estimatePdfPages(m: Pick<Matrix, "rows" | "sessions">): number {
+export function estimatePdfPages(m: Pick<Matrix, "rows" | "sessions"> & { periods?: unknown[] }): number {
+  // Several months: one portrait table of per-person totals.
+  if ((m.periods?.length ?? 1) > 1) return Math.max(1, Math.ceil(m.rows.length / ROWS_PER_PAGE)) + 1;
   const chunks = columnChunks(m.sessions.length).length;
   const perPage = isLandscape(m.sessions.length) ? ROWS_PER_PAGE_LANDSCAPE : ROWS_PER_PAGE;
   return chunks * Math.max(1, Math.ceil(m.rows.length / perPage)) + 1;
 }
 
-export function pdfLimitInfo(m: Pick<Matrix, "rows" | "sessions">) {
+export function pdfLimitInfo(m: Pick<Matrix, "rows" | "sessions"> & { periods?: unknown[] }) {
   const estimatedPages = estimatePdfPages(m);
   const maxPages = pdfMaxPages();
   return { estimatedPages, maxPages, allowed: estimatedPages <= maxPages };
