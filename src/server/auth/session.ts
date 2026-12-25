@@ -49,6 +49,7 @@ export type AuthContext = {
   rootLevel: OrgLevel;
   scopeOrgUnitId: string;
   scopeLevel: OrgLevel;
+  permissions: string[];
   sessionId: string;
   ip?: string | null;
 };
@@ -83,13 +84,17 @@ export async function resolveSession(token: string | undefined | null): Promise<
     rootLevel: u.account.rootLevel,
     scopeOrgUnitId: u.scopeOrgUnitId,
     scopeLevel: u.scopeUnit.level,
+    permissions: u.permissions,
     sessionId: id,
   };
 }
 
+/** Deletes the session; returns its user (if it existed) for audit logging. */
 export async function revokeSession(token: string | undefined | null) {
-  if (!token) return;
+  if (!token || token.length > 200) return null;
+  const s = await db.authSession.findUnique({ where: { id: hashToken(token) }, select: { user: { select: { id: true, accountId: true } } } });
   await db.authSession.deleteMany({ where: { id: hashToken(token) } });
+  return s?.user ?? null;
 }
 
 export async function revokeAllSessions(userId: string) {

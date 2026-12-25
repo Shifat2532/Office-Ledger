@@ -31,16 +31,33 @@ export function levelsFrom(level: OrgLevelKey): OrgLevelKey[] {
   return ORG_LEVELS.slice(ORG_LEVELS.indexOf(level));
 }
 
-export const LEDGER_TYPES = ["SODOSSO", "SATHI", "KORMI"] as const;
+/** All ledgers in display order. */
+export const LEDGER_TYPES = ["SECRETARIAT", "DAYITTOSHIL", "SODOSSO", "SATHI", "KORMI"] as const;
 export type LedgerKey = (typeof LEDGER_TYPES)[number];
 
+/** The ledgers people can be promoted along (কর্মী → সাথী → সদস্য). */
+export const PROMOTION_LEDGERS = ["SODOSSO", "SATHI", "KORMI"] as const satisfies readonly LedgerKey[];
+
+/** What one person in the ledger is called ("সাথীদের নাম", "মোট সাথী"). */
 export const LEDGER_LABEL: Record<LedgerKey, string> = {
+  SECRETARIAT: "সেক্রেটারিয়েট",
+  DAYITTOSHIL: "দায়িত্বশীল",
   SODOSSO: "সদস্য",
   SATHI: "সাথী",
   KORMI: "কর্মী",
 };
 
-/** শাখা/থানা accounts see all three ledgers; ওয়ার্ড/উপশাখা see only কর্মী. */
+/** The ledger's own name ("দায়িত্বশীল বৈঠক লেজার", "… কার্য বিবরণী"). */
+export const LEDGER_TITLE: Record<LedgerKey, string> = { ...LEDGER_LABEL, DAYITTOSHIL: "দায়িত্বশীল বৈঠক" };
+
+/** শাখা/থানা accounts see all ledgers; ওয়ার্ড/উপশাখা see only কর্মী. */
 export function ledgersForLevel(level: OrgLevelKey): LedgerKey[] {
-  return level === "SHAKHA" || level === "THANA" ? ["SODOSSO", "SATHI", "KORMI"] : ["KORMI"];
+  return level === "SHAKHA" || level === "THANA" ? [...LEDGER_TYPES] : ["KORMI"];
+}
+
+export const LEDGER_SLUG: Record<LedgerKey, string> = { SECRETARIAT: "secretariat", DAYITTOSHIL: "dayittoshil", SODOSSO: "sodosso", SATHI: "sathi", KORMI: "kormi" };
+
+export function ledgerFromSlug(slug: string): LedgerKey | null {
+  const k = (Object.keys(LEDGER_SLUG) as LedgerKey[]).find((l) => LEDGER_SLUG[l] === slug);
+  return k ?? null;
 }

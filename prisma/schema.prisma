@@ -35,6 +35,8 @@ enum UserRole {
 }
 
 enum LedgerType {
+  SECRETARIAT
+  DAYITTOSHIL
   SODOSSO
   SATHI
   KORMI
@@ -59,6 +61,13 @@ enum AttendanceStatus {
   LATE
 }
 
+enum CorrectionStatus {
+  REQUESTED
+  APPROVED
+  APPLIED
+  REJECTED
+}
+
 enum NoteKind {
   KORMOSUCHI
   PORAMORSHO
@@ -69,17 +78,21 @@ model Account {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
   rootLevel OrgLevel
+  /// Last issued person sequence number (for human-readable person codes).
+  personSeq Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   users          User[]
   orgUnits       OrgUnit[]
+  persons        Person[]
   members        Member[]
   programmes     Programme[]
   sessions       ProgrammeSession[]
   monthlyReports MonthlyReport[]
   auditLogs      AuditLog[]
   importBatches  ImportBatch[]
+  corrections    HistoryCorrection[]
 
   @@map("accounts")
 }
@@ -94,6 +107,9 @@ model User {
   role           UserRole  @default(ACCOUNT_OWNER)
   /// The org unit this user may manage (itself + all descendants).
   scopeOrgUnitId String    @db.Uuid
+  /// Fine-grained capabilities beyond the role, e.g. "HISTORY_CORRECTION".
+  /// No API grants these yet; reserved for authorised historical corrections.
+  permissions    String[]  @default([])
   isActive       Boolean   @default(true)
   failedLogins   Int       @default(0)
   lockedUntil    DateTime?
@@ -127,15 +143,17 @@ model AuthSession {
 }
 
 model OrgUnit {
-  id         String    @id @default(uuid()) @db.Uuid
-  accountId  String    @db.Uuid
-  parentId   String?   @db.Uuid
+  id         String      @id @default(uuid()) @db.Uuid
+  accountId  String      @db.Uuid
+  parentId   String?     @db.Uuid
   level      OrgLevel
   name       String
-  sortOrder  Int       @default(0)
+  /// Ledger this unit belongs to (সদস্য / সাথী / কর্মী); NULL = root or a shared (older) unit.
+  ledgerType LedgerType?
+  sortOrder  Int         @default(0)
   archivedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
 
   account  Account   @relation(fields: [accountId], references: [id], onDelete: Restrict)
   parent   OrgUnit?  @relation("OrgTree", fields: [parentId], references: [id], onDelete: Restrict)
@@ -147,10 +165,12 @@ model OrgUnit {
   scopedUsers         User[]             @relation("UserScope")
   assignments         MemberAssignment[]
   sessions            ProgrammeSession[]
+  programmes          Programme[]
   attendanceSnapshots Attendance[]
   monthlyReports      MonthlyReport[]
 
   @@index([accountId, parentId])
+  @@index([accountId, ledgerType])
   @@map("org_units")
 }
 
@@ -169,37 +189,64 @@ model OrgUnitClosure {
   @@map("org_unit_closure")
 }
 
-model Member {
-  id               String       @id @default(uuid()) @db.Uuid
-  accountId        String       @db.Uuid
-  ledgerType       LedgerType
+/// A real person. The identity (id + code) never changes, even when the person
+/// moves between ledgers (কর্মী → সাথী → সদস্য) or between org units.
+model Person {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @db.Uuid
+  /// Per-account sequence; `code` is its display form (e.g. M-00042).
+  seq              Int
+  code             String
   name             String
   /// Whitespace-collapsed, lower-cased name used for duplicate detection.
   nameNormalized   String
   mobile           String?
-  /// Digits-only, country-code-stripped mobile used for duplicate detection.
+  /// Local 11-digit form (01XXXXXXXXX) or digits only, for duplicate detection.
   mobileNormalized String?
   department       String?
   series           String?
-  joiningDate      DateTime     @db.Date
-  /// Last day the member counts in this ledger (deactivation or promotion).
-  leftDate         DateTime?    @db.Date
-  status           MemberStatus @default(ACTIVE)
-  statusReason     String?
-  /// When promoted (e.g. কর্মী → সাথী), the new ledger record points back here.
-  promotedFromId   String?      @unique @db.Uuid
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  memberships Member[]
+
+  @@unique([accountId, seq])
+  @@unique([accountId, code])
+  @@index([accountId, nameNormalized])
+  @@index([accountId, mobileNormalized])
+  @@map("persons")
+}
+
+/// One period of a person in one ledger. A promotion closes the current record
+/// (status PROMOTED, leftDate) and opens a new one linked by `promotedFromId`.
+/// Attendance always references the membership that was valid at that time.
+model Member {
+  id             String       @id @default(uuid()) @db.Uuid
+  accountId      String       @db.Uuid
+  personId       String       @db.Uuid
+  ledgerType     LedgerType
+  joiningDate    DateTime     @db.Date
+  /// Last day the membership counts (deactivation or promotion). Inclusive.
+  leftDate       DateTime?    @db.Date
+  status         MemberStatus @default(ACTIVE)
+  statusReason   String?
+  promotedFromId String?      @unique @db.Uuid
+  /// Manual display order within the ledger (drag to reorder); ties fall back to the name.
+  sortOrder      Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   account      Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  person       Person             @relation(fields: [personId], references: [id], onDelete: Restrict)
   promotedFrom Member?            @relation("Promotion", fields: [promotedFromId], references: [id], onDelete: Restrict)
   promotedTo   Member?            @relation("Promotion")
   assignments  MemberAssignment[]
   attendance   Attendance[]
 
   @@index([accountId, ledgerType, status])
-  @@index([accountId, ledgerType, nameNormalized])
-  @@index([accountId, mobileNormalized])
+  @@index([accountId, ledgerType, sortOrder])
+  @@index([personId])
   @@map("members")
 }
 
@@ -221,17 +268,25 @@ model MemberAssignment {
   @@map("member_assignments")
 }
 
+/// Programme catalogue entry, separate per ledger. Sessions reference it by id, so
+/// renaming never affects history (sessions also keep a name snapshot).
 model Programme {
-  id         String          @id @default(uuid()) @db.Uuid
-  accountId  String          @db.Uuid
-  ledgerType LedgerType
-  name       String
-  status     ProgrammeStatus @default(ACTIVE)
-  sortOrder  Int             @default(0)
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
+  id          String          @id @default(uuid()) @db.Uuid
+  accountId   String          @db.Uuid
+  ledgerType  LedgerType
+  /// Owning unit: users manage programmes owned inside their scope and can use
+  /// (read-only) programmes owned by their ancestors.
+  orgUnitId   String          @db.Uuid
+  name        String
+  description String?
+  status      ProgrammeStatus @default(ACTIVE)
+  sortOrder   Int             @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   account  Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  orgUnit  OrgUnit            @relation(fields: [orgUnitId], references: [id], onDelete: Restrict)
   sessions ProgrammeSession[]
 
   @@index([accountId, ledgerType, status])
@@ -240,17 +295,19 @@ model Programme {
 
 /// One held occurrence of a programme on a specific date.
 model ProgrammeSession {
-  id          String     @id @default(uuid()) @db.Uuid
-  accountId   String     @db.Uuid
-  programmeId String     @db.Uuid
-  ledgerType  LedgerType
+  id            String     @id @default(uuid()) @db.Uuid
+  accountId     String     @db.Uuid
+  programmeId   String     @db.Uuid
+  ledgerType    LedgerType
   /// The org unit whose members (and descendants') this session covers.
-  orgUnitId   String     @db.Uuid
-  heldOn      DateTime   @db.Date
-  title       String?
-  createdById String?    @db.Uuid
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  orgUnitId     String     @db.Uuid
+  heldOn        DateTime   @db.Date
+  title         String?
+  /// Programme name at the time the session was created (history snapshot).
+  programmeName String     @default("")
+  createdById   String?    @db.Uuid
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   account    Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
   programme  Programme    @relation(fields: [programmeId], references: [id], onDelete: Restrict)
@@ -258,21 +315,28 @@ model ProgrammeSession {
   attendance Attendance[]
   notes      Note[]
 
+  @@unique([programmeId, orgUnitId, heldOn])
   @@index([accountId, ledgerType, heldOn])
   @@index([programmeId, heldOn])
   @@map("programme_sessions")
 }
 
 model Attendance {
-  id                 String           @id @default(uuid()) @db.Uuid
-  sessionId          String           @db.Uuid
-  memberId           String           @db.Uuid
-  status             AttendanceStatus
+  id                String           @id @default(uuid()) @db.Uuid
+  sessionId         String           @db.Uuid
+  memberId          String           @db.Uuid
+  status            AttendanceStatus
+  /// Optional comment (মন্তব্য), at most 200 characters.
+  note              String?
   /// The member's org unit at the time of the session (history-proof).
-  orgUnitIdSnapshot  String           @db.Uuid
-  recordedById       String?          @db.Uuid
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  orgUnitIdSnapshot String           @db.Uuid
+  recordedById      String?          @db.Uuid
+  updatedById       String?          @db.Uuid
+  /// Optimistic-concurrency token from a global sequence: never reused, so a
+  /// cleared-then-re-marked cell can't be mistaken for the version a client saw.
+  version           BigInt           @default(autoincrement())
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   session ProgrammeSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
   member  Member           @relation(fields: [memberId], references: [id], onDelete: Restrict)
@@ -280,6 +344,7 @@ model Attendance {
 
   @@unique([sessionId, memberId])
   @@index([memberId])
+  @@index([sessionId, status])
   @@map("attendance")
 }
 
@@ -305,14 +370,14 @@ model MonthlyReport {
 
 /// কর্মসূচি / পরামর্শ / সিদ্ধান্ত — attached to either a session or a monthly report.
 model Note {
-  id              String    @id @default(uuid()) @db.Uuid
-  sessionId       String?   @db.Uuid
-  monthlyReportId String?   @db.Uuid
+  id              String   @id @default(uuid()) @db.Uuid
+  sessionId       String?  @db.Uuid
+  monthlyReportId String?  @db.Uuid
   kind            NoteKind
   content         String
-  sortOrder       Int       @default(0)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   session       ProgrammeSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   monthlyReport MonthlyReport?    @relation(fields: [monthlyReportId], references: [id], onDelete: Cascade)
@@ -356,4 +421,46 @@ model AuditLog {
   @@index([accountId, createdAt])
   @@index([entity, entityId])
   @@map("audit_logs")
+}
+
+/// A request to change locked (past-month) history. Must be approved by a
+/// different user holding HISTORY_CORRECTION before any service will honour it.
+/// Not exposed through any API yet — the architecture is in place for later.
+model HistoryCorrection {
+  id            String           @id @default(uuid()) @db.Uuid
+  accountId     String           @db.Uuid
+  ledgerType    LedgerType?
+  fromDate      DateTime         @db.Date
+  toDate        DateTime         @db.Date
+  reason        String
+  status        CorrectionStatus @default(REQUESTED)
+  requestedById String           @db.Uuid
+  approvedById  String?          @db.Uuid
+  approvedAt    DateTime?
+  expiresAt     DateTime?
+  appliedAt     DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, status])
+  @@map("history_corrections")
+}
+
+/// Append-only history of every attendance change. Written by a database
+/// trigger on `attendance`, so no code path can change attendance silently.
+model AttendanceEvent {
+  id          BigInt            @id @default(autoincrement())
+  accountId   String            @db.Uuid
+  sessionId   String            @db.Uuid
+  memberId    String            @db.Uuid
+  fromStatus  AttendanceStatus?
+  toStatus    AttendanceStatus?
+  changedById String?           @db.Uuid
+  changedAt   DateTime          @default(now())
+
+  @@index([sessionId, memberId, changedAt])
+  @@index([accountId, changedAt])
+  @@map("attendance_events")
 }

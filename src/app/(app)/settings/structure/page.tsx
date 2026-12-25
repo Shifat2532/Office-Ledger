@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { StructureManager } from "./structure-manager";
+import { LedgerUnitsManager } from "./ledger-units";
 
-export const metadata: Metadata = { title: "সাংগঠনিক কাঠামো" };
+export const metadata: Metadata = { title: "ইউনিট" };
 
 export default function StructurePage() {
-  return <StructureManager />;
+  return <LedgerUnitsManager />;
 }

@@ -1,0 +1,346 @@
+import { Prisma, type AttendanceStatus, type LedgerType } from "@prisma/client";
+import { z } from "zod";
+import { db, type Tx } from "../db";
+import { AppError } from "../errors";
+import { audit } from "../audit";
+import { parse } from "../validate";
+import { assertLedgerAllowed, type LedgerCtx } from "./scope";
+import { loadUnitTree, type UnitTree } from "./unit-tree";
+import { authorizeHistoricalChange, isLockedDate, isTooFarAhead } from "./history-policy";
+import { toDate, toISODate } from "@/lib/dates";
+
+/*
+ * Attendance model
+ * ----------------
+ * Roster of a session (date d, unit U), as seen by a user with scope S:
+ *   memberships of the session's ledger that are active on d (joiningDate ≤ d ≤ leftDate)
+ *   whose assignment on d is inside subtree(U) ∩ subtree(S).
+ * A roster member without an attendance row is UNMARKED.
+ * Present = PRESENT + LATE (late is also counted separately).
+ * Invariant: rosterSize = present + leave + absent + unmarked.
+ */
+
+export const STATUSES = ["PRESENT", "LATE", "LEAVE", "ABSENT"] as const;
+
+/** Bangla-aware, number-aware name ordering ("সাথী ২" before "সাথী ১০"). */
+export const collator = new Intl.Collator("bn", { numeric: true, sensitivity: "base" });
+
+export type Counts = { total: number; present: number; late: number; leave: number; absent: number; unmarked: number };
+
+export function countStatuses(statuses: (AttendanceStatus | null)[]): Counts {
+  const c: Counts = { total: statuses.length, present: 0, late: 0, leave: 0, absent: 0, unmarked: 0 };
+  for (const s of statuses) {
+    if (s === "PRESENT") c.present++;
+    else if (s === "LATE") {
+      c.present++;
+      c.late++;
+    } else if (s === "LEAVE") c.leave++;
+    else if (s === "ABSENT") c.absent++;
+    else c.unmarked++;
+  }
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// Roster engine (shared by the session sheet and the monthly matrix)
+// ---------------------------------------------------------------------------
+
+export type Membership = {
+  id: string;
+  personId: string;
+  code: string;
+  name: string;
+  nameKey: string;
+  /** Manual order within the ledger (0 = not yet arranged; ties fall back to the name). */
+  sortOrder: number;
+  joiningDate: string;
+  leftDate: string | null;
+  assignments: { unitId: string; from: string; to: string | null }[];
+};
+
+/** Display order of people inside one unit: manual order, then name, then code. */
+export function byManualOrder(a: { sortOrder: number; nameKey: string; code: string }, b: { sortOrder: number; nameKey: string; code: string }) {
+  return a.sortOrder - b.sortOrder || collator.compare(a.nameKey, b.nameKey) || a.code.localeCompare(b.code);
+}
+
+export async function loadMemberships(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, from: string, to: string, unitIds: string[], memberIds?: string[]) {
+  const rows = await tx.member.findMany({
+    where: {
+      accountId: ctx.accountId,
+      ledgerType: ledger,
+      joiningDate: { lte: toDate(to) },
+      OR: [{ leftDate: null }, { leftDate: { gte: toDate(from) } }],
+      ...(memberIds ? { id: { in: memberIds } } : {}),
+      assignments: {
+        some: { orgUnitId: { in: unitIds }, effectiveFrom: { lte: toDate(to) }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: toDate(from) } }] },
+      },
+    },
+    include: {
+      person: { select: { code: true, name: true, nameNormalized: true } },
+      assignments: { where: { effectiveFrom: { lte: toDate(to) }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: toDate(from) } }] } },
+    },
+  });
+  return rows.map<Membership>((m) => ({
+    id: m.id,
+    personId: m.personId,
+    code: m.person.code,
+    name: m.person.name,
+    nameKey: m.person.nameNormalized,
+    sortOrder: m.sortOrder,
+    joiningDate: toISODate(m.joiningDate),
+    leftDate: m.leftDate ? toISODate(m.leftDate) : null,
+    assignments: m.assignments.map((a) => ({ unitId: a.orgUnitId, from: toISODate(a.effectiveFrom), to: a.effectiveTo ? toISODate(a.effectiveTo) : null })),
+  }));
+}
+
+/** The unit a membership belongs to on date d, if it is active then and that unit is allowed. */
+export function unitOn(m: Membership, d: string, allowed: Set<string>): string | null {
+  if (d < m.joiningDate || (m.leftDate && d > m.leftDate)) return null;
+  const a = m.assignments.find((x) => x.from <= d && (x.to === null || x.to >= d));
+  return a && allowed.has(a.unitId) ? a.unitId : null;
+}
+
+type SessionRow = Prisma.ProgrammeSessionGetPayload<{ include: { programme: { select: { name: true } }; orgUnit: { select: { name: true } } } }>;
+
+/** Session visible to the caller (own subtree or an ancestor's) + the unit set it covers for the caller. */
+async function getSessionScope(tx: Tx, ctx: LedgerCtx, sessionId: string): Promise<{ s: SessionRow; tree: UnitTree; allowed: Set<string>; own: boolean }> {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new AppError("NOT_FOUND", "সেশন পাওয়া যায়নি");
+  const s = await tx.programmeSession.findFirst({
+    where: { id: sessionId, accountId: ctx.accountId },
+    include: { programme: { select: { name: true } }, orgUnit: { select: { name: true } } },
+  });
+  if (!s) throw new AppError("NOT_FOUND", "সেশন পাওয়া যায়নি");
+  const tree = await loadUnitTree(tx, ctx, s.ledgerType);
+  let allowed: Set<string>;
+  let own = false;
+  if (tree.byId.has(s.orgUnitId)) {
+    allowed = new Set(tree.subtree(s.orgUnitId));
+    own = true;
+  } else {
+    const isAncestor = await tx.orgUnitClosure.findFirst({ where: { ancestorId: s.orgUnitId, descendantId: ctx.scopeOrgUnitId } });
+    if (!isAncestor) throw new AppError("NOT_FOUND", "সেশন পাওয়া যায়নি");
+    allowed = new Set(tree.ordered.map((u) => u.id)); // only the caller's own part of an ancestor's session
+  }
+  assertLedgerAllowed(ctx, s.ledgerType);
+  return { s, tree, allowed, own };
+}
+
+function readOnlyReason(heldOn: string): "LOCKED" | "FUTURE" | null {
+  if (isLockedDate(heldOn)) return "LOCKED";
+  if (isTooFarAhead(heldOn)) return "FUTURE";
+  return null;
+}
+
+export function unitsDTO(tree: UnitTree) {
+  return tree.ordered.map((u) => ({ id: u.id, parentId: u.parentId, name: u.name, level: u.level, path: u.path, depth: u.depth, archived: u.archived }));
+}
+
+// ---------------------------------------------------------------------------
+// Session sheet
+// ---------------------------------------------------------------------------
+
+export type SheetRow = { memberId: string; code: string; name: string; unitId: string; status: AttendanceStatus | null; note: string | null; version: string | null };
+
+export async function getSheet(ctx: LedgerCtx, sessionId: string) {
+  const { s, tree, allowed, own } = await getSessionScope(db, ctx, sessionId);
+  const heldOn = toISODate(s.heldOn);
+  const memberships = await loadMemberships(db, ctx, s.ledgerType, heldOn, heldOn, [...allowed]);
+  const att = await db.attendance.findMany({ where: { sessionId: s.id }, select: { memberId: true, status: true, note: true, version: true } });
+  const byMember = new Map(att.map((a) => [a.memberId, a]));
+  const order = new Map(tree.ordered.map((u, i) => [u.id, i]));
+  const rows: SheetRow[] = [];
+  for (const m of memberships) {
+    const unitId = unitOn(m, heldOn, allowed);
+    if (!unitId) continue;
+    const a = byMember.get(m.id);
+    rows.push({ memberId: m.id, code: m.code, name: m.name, unitId, status: a?.status ?? null, note: a?.note ?? null, version: a ? a.version.toString() : null });
+  }
+  const byId = new Map(memberships.map((m) => [m.id, m]));
+  rows.sort((a, b) => order.get(a.unitId)! - order.get(b.unitId)! || byManualOrder(byId.get(a.memberId)!, byId.get(b.memberId)!));
+  const reason = readOnlyReason(heldOn);
+  const account = await db.account.findUniqueOrThrow({ where: { id: ctx.accountId }, select: { name: true } });
+  return {
+    session: {
+      id: s.id,
+      ledgerType: s.ledgerType,
+      programmeId: s.programmeId,
+      programmeName: s.programme.name,
+      programmeNameAtCreation: s.programmeName || s.programme.name,
+      title: s.title,
+      heldOn,
+      unitId: s.orgUnitId,
+      unitName: s.orgUnit.name,
+      ownSession: own,
+      accountName: account.name,
+    },
+    canMark: reason === null,
+    readOnlyReason: reason,
+    units: unitsDTO(tree),
+    rows,
+    summary: countStatuses(rows.map((r) => r.status)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Saving with optimistic concurrency
+// ---------------------------------------------------------------------------
+
+const changeSchema = z.object({
+  memberId: z.string().uuid(),
+  status: z.enum(STATUSES).nullable(),
+  /** Version the client last saw; null when it saw the cell unmarked. */
+  expectedVersion: z.string().regex(/^\d+$/).nullable(),
+  /** Comment (মন্তব্য). Omitted = keep the stored one; empty = remove it. */
+  note: z
+    .string()
+    .nullish()
+    .transform((s) => (s == null ? s : s.trim() || null))
+    .refine((s) => s == null || s.length <= 200, "মন্তব্য সর্বোচ্চ ২০০ অক্ষরের হতে পারে"),
+});
+const saveSchema = z.object({ changes: z.array(changeSchema).min(1, "কোনো পরিবর্তন নেই").max(1000, "একবারে সর্বোচ্চ ১০০০টি পরিবর্তন") });
+
+export type CellState = { memberId: string; status: AttendanceStatus | null; note?: string | null; version: string | null };
+export type AttendanceChange = z.output<typeof changeSchema>;
+
+/**
+ * Applies status changes. Each change carries the version the client saw; if the
+ * cell changed meanwhile (another admin), that change is NOT applied and the
+ * current value is returned as a conflict — nobody's update is silently lost.
+ * Independent cells never conflict. Every applied change is recorded in
+ * attendance_events by a database trigger.
+ */
+export async function saveAttendance(ctx: LedgerCtx, sessionId: string, input: unknown) {
+  const { changes } = parse(saveSchema, input);
+  return db.$transaction((tx) => applyChanges(tx, ctx, sessionId, changes), { timeout: 60_000 });
+}
+
+/** Validates the changes of one save (used by the old sheet and the new attendance page). */
+export function parseChanges(input: unknown): AttendanceChange[] {
+  return parse(saveSchema, input).changes;
+}
+
+/** Applies validated changes inside the caller's transaction (see saveAttendance). */
+export async function applyChanges(tx: Tx, ctx: LedgerCtx, sessionId: string, changes: AttendanceChange[]) {
+  const ids = changes.map((c) => c.memberId);
+  if (new Set(ids).size !== ids.length) throw new AppError("VALIDATION", "একই ব্যক্তির একাধিক পরিবর্তন একসাথে পাঠানো যায় না");
+  {
+    {
+      const { s, allowed } = await getSessionScope(tx, ctx, sessionId);
+      const heldOn = toISODate(s.heldOn);
+      if (isTooFarAhead(heldOn)) throw new AppError("CONFLICT", "এই তারিখের উপস্থিতি এখনো নেওয়া যায় না — পরের মাসের শেষ দিন পর্যন্ত আগাম নেওয়া যায়");
+      if (isLockedDate(heldOn)) {
+        await authorizeHistoricalChange(tx, { accountId: ctx.accountId, userId: ctx.userId, permissions: ctx.permissions }, {
+          ledgerType: s.ledgerType,
+          from: heldOn,
+          to: heldOn,
+          correctionId: null,
+          message: "পুরোনো মাসের উপস্থিতি পরিবর্তন করা যায় না (ইতিহাস লক)",
+        });
+      }
+
+      // Every member must be on this caller's roster for the session.
+      const memberships = await loadMemberships(tx, ctx, s.ledgerType, heldOn, heldOn, [...allowed], ids);
+      const unitOf = new Map<string, string>();
+      for (const m of memberships) {
+        const u = unitOn(m, heldOn, allowed);
+        if (u) unitOf.set(m.id, u);
+      }
+      const outside = ids.filter((id) => !unitOf.has(id));
+      if (outside.length) throw new AppError("NOT_FOUND", "কিছু ব্যক্তি এই সেশনের তালিকায় নেই বা আপনার সীমার বাইরে", { memberIds: outside });
+
+      // Attribute trigger-written history to this user (transaction-local).
+      await tx.$queryRaw`SELECT set_config('app.user_id', ${ctx.userId}, true)`;
+      const locked = await tx.$queryRaw<{ memberId: string; status: AttendanceStatus; note: string | null; version: bigint }[]>`
+        SELECT "memberId", status, note, version FROM "attendance"
+        WHERE "sessionId" = ${s.id}::uuid AND "memberId" = ANY(${ids}::uuid[]) FOR UPDATE`;
+      const current = new Map(locked.map((r) => [r.memberId, r]));
+
+      const applied: CellState[] = [];
+      const conflicts: CellState[] = [];
+      const counts = { set: 0, cleared: 0, unchanged: 0 };
+      for (const c of changes) {
+        const cur = current.get(c.memberId);
+        const curVersion = cur ? cur.version.toString() : null;
+        if (curVersion !== c.expectedVersion) {
+          conflicts.push({ memberId: c.memberId, status: cur?.status ?? null, note: cur?.note ?? null, version: curVersion });
+          continue;
+        }
+        const note = c.note === undefined ? (cur?.note ?? null) : c.note;
+        if (c.status === null) {
+          if (cur) {
+            await tx.$executeRaw`DELETE FROM "attendance" WHERE "sessionId" = ${s.id}::uuid AND "memberId" = ${c.memberId}::uuid`;
+            counts.cleared++;
+          } else counts.unchanged++;
+          applied.push({ memberId: c.memberId, status: null, version: null });
+          continue;
+        }
+        if (cur) {
+          if (cur.status === c.status && (cur.note ?? null) === note) {
+            counts.unchanged++;
+            applied.push({ memberId: c.memberId, status: cur.status, note, version: curVersion });
+            continue;
+          }
+          const [r] = await tx.$queryRaw<{ version: bigint }[]>`
+            UPDATE "attendance" SET status = ${c.status}::"AttendanceStatus", note = ${note}, version = nextval('attendance_version_seq'),
+              "updatedById" = ${ctx.userId}::uuid, "updatedAt" = now()
+            WHERE "sessionId" = ${s.id}::uuid AND "memberId" = ${c.memberId}::uuid RETURNING version`;
+          applied.push({ memberId: c.memberId, status: c.status, note, version: r!.version.toString() });
+          counts.set++;
+        } else {
+          const r = await tx.$queryRaw<{ version: bigint }[]>`
+            INSERT INTO "attendance" (id, "sessionId", "memberId", status, note, "orgUnitIdSnapshot", "recordedById", "updatedById", "createdAt", "updatedAt")
+            VALUES (gen_random_uuid(), ${s.id}::uuid, ${c.memberId}::uuid, ${c.status}::"AttendanceStatus", ${note}, ${unitOf.get(c.memberId)!}::uuid,
+                    ${ctx.userId}::uuid, ${ctx.userId}::uuid, now(), now())
+            ON CONFLICT ("sessionId", "memberId") DO NOTHING RETURNING version`;
+          if (!r.length) {
+            // Someone inserted concurrently between our read and write.
+            const now = await tx.attendance.findUnique({ where: { sessionId_memberId: { sessionId: s.id, memberId: c.memberId } } });
+            conflicts.push({ memberId: c.memberId, status: now?.status ?? null, version: now ? now.version.toString() : null });
+            continue;
+          }
+          applied.push({ memberId: c.memberId, status: c.status, note, version: r[0]!.version.toString() });
+          counts.set++;
+        }
+      }
+      if (counts.set || counts.cleared) {
+        await audit(tx, ctx, "attendance.save", "session", s.id, {
+          after: { programme: s.programme.name, heldOn, changed: counts.set + counts.cleared, cleared: counts.cleared, conflicts: conflicts.length },
+        });
+      }
+      return { applied, conflicts };
+    }
+  }
+}
+
+/** Change history of one cell, newest first. */
+export async function getCellHistory(ctx: LedgerCtx, sessionId: string, memberId: string) {
+  const { s, allowed } = await getSessionScope(db, ctx, sessionId);
+  const heldOn = toISODate(s.heldOn);
+  const [m] = await loadMemberships(db, ctx, s.ledgerType, heldOn, heldOn, [...allowed], [memberId]);
+  if (!m || !unitOn(m, heldOn, allowed)) throw new AppError("NOT_FOUND", "এই ব্যক্তি এই সেশনের তালিকায় নেই");
+  const events = await db.attendanceEvent.findMany({
+    where: { sessionId: s.id, memberId, accountId: ctx.accountId },
+    orderBy: { id: "desc" },
+    take: 100,
+  });
+  const users = await db.user.findMany({ where: { id: { in: events.map((e) => e.changedById).filter((x): x is string => !!x) } }, select: { id: true, username: true } });
+  const name = new Map(users.map((u) => [u.id, u.username]));
+  return events.map((e) => ({
+    id: e.id.toString(),
+    from: e.fromStatus,
+    to: e.toStatus,
+    by: e.changedById ? (name.get(e.changedById) ?? "—") : "—",
+    at: e.changedAt.toISOString(),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Monthly matrix (thin wrapper over the report engine)
+// ---------------------------------------------------------------------------
+
+export type { Cell } from "./reports";
+
+export async function getMonthly(ctx: LedgerCtx, ledger: LedgerType, query: unknown) {
+  const { getMonthlyMatrix } = await import("./reports");
+  return getMonthlyMatrix(ctx, ledger, query);
+}

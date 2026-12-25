@@ -1,0 +1,11 @@
+# Office Ledger — install as /etc/cron.d/office-ledger (root, mode 644). docs/DEPLOYMENT.md §১১.
+# Assumes the code is in /opt/office-ledger and BACKUP_DIR=/var/backups/office-ledger.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Daily at 02:15 (server time): verified local backup, then the encrypted off-site copy
+# (age + rclone, §11ক). Exit code ≠ 0 is logged; BACKUP_PING_URL alerts you if it stops.
+15 2 * * * root cd /opt/office-ledger && docker compose --env-file .env.docker run --rm --no-deps backup >> /var/log/office-ledger/backup.log 2>&1 && docker compose --env-file .env.docker run --rm offsite >> /var/log/office-ledger/offsite.log 2>&1
+
+# Weekly: restore the newest backup into a throw-away database and compare with the live one.
+45 3 * * 0 root cd /opt/office-ledger && scripts/ops/restore-verify.sh "$(ls -1t /var/backups/office-ledger/*.dump | head -1)" >> /var/log/office-ledger/restore-verify.log 2>&1

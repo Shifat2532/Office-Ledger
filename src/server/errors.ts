@@ -4,6 +4,7 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "DUPLICATE"
   | "LOCKED"
   | "RATE_LIMITED"
   | "BAD_ORIGIN";
@@ -14,6 +15,7 @@ const STATUS: Record<ErrorCode, number> = {
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  DUPLICATE: 409,
   LOCKED: 423,
   RATE_LIMITED: 429,
   BAD_ORIGIN: 403,

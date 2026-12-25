@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { Alert, Button, Card, Field, Input } from "@/components/ui";
 
-export function LoginForm() {
+export function LoginForm({ allowSignup }: { allowSignup: boolean }) {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -44,12 +44,14 @@ export function LoginForm() {
             লগইন
           </Button>
         </form>
-        <p className="mt-6 text-center text-sm text-slate-600">
-          নতুন ব্যবহারকারী?{" "}
-          <Link href="/signup" className="font-medium text-brand-700 hover:underline">
-            অ্যাকাউন্ট তৈরি করুন
-          </Link>
-        </p>
+        {allowSignup && (
+          <p className="mt-6 text-center text-sm text-slate-600">
+            নতুন ব্যবহারকারী?{" "}
+            <Link href="/signup" className="font-medium text-brand-700 hover:underline">
+              অ্যাকাউন্ট তৈরি করুন
+            </Link>
+          </p>
+        )}
       </Card>
     </div>
   );

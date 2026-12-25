@@ -11,3 +11,8 @@ next-env.d.ts
 # Real-person design references must never be committed
 docs/reference/
 *.log
+e2e/.output/
+
+# Deployment state and database backups (never commit)
+/backups/
+/.deploy/

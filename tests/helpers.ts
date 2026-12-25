@@ -1,7 +1,8 @@
+import { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { db } from "@/server/db";
 import { signup } from "@/server/services/account";
-import type { ScopeCtx } from "@/server/services/scope";
+import type { LedgerCtx } from "@/server/services/scope";
 import type { SignupInput } from "@/lib/validation";
 
 export const PASSWORD = "secret123";
@@ -26,7 +27,12 @@ export const shakhaTree: SignupInput = {
 
 export async function makeAccount(overrides: Partial<SignupInput> = {}) {
   const r = await signup({ ...shakhaTree, ...overrides });
-  const ctx: ScopeCtx = { userId: r.userId, accountId: r.accountId, scopeOrgUnitId: r.rootUnitId };
+  const ctx: LedgerCtx = {
+    userId: r.userId,
+    accountId: r.accountId,
+    scopeOrgUnitId: r.rootUnitId,
+    scopeLevel: overrides.level ?? shakhaTree.level,
+  };
   return { ...r, ctx };
 }
 
@@ -48,16 +54,43 @@ export function jsonRequest(url: string, body: unknown, opts: { method?: string;
 export const noParams = { params: Promise.resolve({}) };
 export const withParams = <P>(p: P) => ({ params: Promise.resolve(p) });
 
-/** Inserts a member assigned to a unit directly (Phase-2 services will replace this). */
-export async function insertMember(accountId: string, orgUnitId: string, name = "পরীক্ষা সদস্য") {
+/** Inserts a person + SATHI membership directly in the DB (bypasses services). */
+export async function insertMember(accountId: string, orgUnitId: string, name = "পরীক্ষা সদস্য", joiningDate = "2026-01-01") {
+  const acc = await db.account.update({ where: { id: accountId }, data: { personSeq: { increment: 1 } } });
+  const person = await db.person.create({
+    data: {
+      accountId,
+      seq: acc.personSeq,
+      code: `M-${String(acc.personSeq).padStart(5, "0")}`,
+      name,
+      nameNormalized: name.toLowerCase(),
+    },
+  });
   return db.member.create({
     data: {
       accountId,
+      personId: person.id,
       ledgerType: "SATHI",
-      name,
-      nameNormalized: name.toLowerCase(),
-      joiningDate: new Date("2026-01-01"),
-      assignments: { create: { orgUnitId, effectiveFrom: new Date("2026-01-01") } },
+      joiningDate: new Date(joiningDate),
+      assignments: { create: { orgUnitId, effectiveFrom: new Date(joiningDate) } },
     },
   });
 }
+
+/** Creates a programme + session directly (Phase 3/4 services will replace this). */
+export async function insertSession(accountId: string, orgUnitId: string, heldOn: string, ledgerType: "SATHI" | "KORMI" | "SODOSSO" = "SATHI") {
+  const name = `প্রোগ্রাম-${heldOn}-${Math.random().toString(36).slice(2, 7)}`;
+  const p = await db.programme.create({ data: { accountId, ledgerType, name, orgUnitId } });
+  return db.programmeSession.create({ data: { accountId, programmeId: p.id, programmeName: name, ledgerType, orgUnitId, heldOn: new Date(heldOn) } });
+}
+
+export async function insertAttendance(sessionId: string, memberId: string, orgUnitId: string, status: "PRESENT" | "LATE" | "LEAVE" | "ABSENT" = "PRESENT") {
+  return db.attendance.create({ data: { sessionId, memberId, status, orgUnitIdSnapshot: orgUnitId } });
+}
+
+/**
+ * Privileged connection as the database OWNER, for test fixtures that deliberately
+ * bypass the application (TRUNCATE, injecting corruption, migration bookkeeping).
+ * Identical to the app connection unless TEST_AS_APP_ROLE=1.
+ */
+export const ownerDb = new PrismaClient({ datasourceUrl: process.env.TEST_DATABASE_URL });

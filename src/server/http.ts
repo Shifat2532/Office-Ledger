@@ -2,8 +2,24 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AppError } from "./errors";
 import { resolveSession, SESSION_COOKIE, type AuthContext } from "./auth/session";
 import { rateLimit } from "./rate-limit";
+import { ledgerFromSlug } from "@/lib/org-levels";
 
+const HEADER_NAME = /^[a-z0-9-]{1,64}$/;
+
+/**
+ * The caller's IP, used for rate limiting and the audit log.
+ * - CLIENT_IP_HEADER set (e.g. "true-client-ip" on Render, whose proxy keeps any
+ *   client-supplied X-Forwarded-For and only appends to it): that header, which the
+ *   platform edge writes itself. Falls back to the rules below if it is absent.
+ * - Otherwise the first X-Forwarded-For entry (correct behind Caddy, which replaces
+ *   a client-supplied value), then X-Real-IP.
+ */
 export function clientIp(req: NextRequest): string | null {
+  const name = process.env.CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (name && HEADER_NAME.test(name)) {
+    const v = req.headers.get(name)?.split(",")[0]?.trim();
+    if (v) return v;
+  }
   const fwd = req.headers.get("x-forwarded-for");
   return (fwd ? fwd.split(",")[0]!.trim() : req.headers.get("x-real-ip")) || null;
 }
@@ -86,5 +102,30 @@ export function authedRoute<P = Record<string, string>>(handler: AuthedHandler<P
     const auth = await resolveSession(req.cookies.get(SESSION_COOKIE)?.value);
     if (!auth) throw new AppError("UNAUTHENTICATED", "অনুগ্রহ করে আবার লগইন করুন");
     return handler(req, { ...c, auth: { ...auth, ip: c.ip } });
+  });
+}
+
+export function ledgerParam(slug: string) {
+  const l = ledgerFromSlug(slug);
+  if (!l) throw new AppError("NOT_FOUND", "লেজার পাওয়া যায়নি");
+  return l;
+}
+
+/**
+ * Content-Disposition with a plain ASCII file name. (Some Chromium builds discard
+ * RFC 5987 non-ASCII names and save as "download", so names are kept ASCII.)
+ */
+export function attachment(fileName: string, inline = false) {
+  const safe = fileName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-");
+  return `${inline ? "inline" : "attachment"}; filename="${safe}"`;
+}
+
+export function xlsxResponse(buf: Buffer, fileName: string) {
+  return new Response(new Uint8Array(buf), {
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": attachment(fileName),
+      "cache-control": "no-store",
+    },
   });
 }

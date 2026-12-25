@@ -5,6 +5,7 @@
 
 Architecture, database design এবং security model: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)।
 Phase-ভিত্তিক অগ্রগতি: [`docs/PROGRESS.md`](docs/PROGRESS.md)।
+Performance measurements ও VPS সুপারিশ: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)।
 
 ## Requirements
 
@@ -35,6 +36,12 @@ CREATE DATABASE office_ledger OWNER ledger;
 CREATE DATABASE office_ledger_test OWNER ledger;
 ```
 
+## PDF reports outside Docker
+
+PDF generation uses headless Chromium via `playwright-core`. On a plain server, run
+`npx playwright-core install --with-deps chromium-headless-shell` once, or point
+`CHROMIUM_PATH` at an installed Chromium.
+
 ## Tests
 
 The test suite runs against a **separate** PostgreSQL database (`TEST_DATABASE_URL`).
@@ -43,9 +50,16 @@ so never point it at a database you care about.
 
 ```bash
 npm test            # vitest run
+TEST_AS_APP_ROLE=1 npx vitest run   # same suite with the app code connected as the restricted ledger_app role
+                                    # (needs local cluster-admin access via runuser -u postgres)
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
 npm run build       # production build
+
+# Browser E2E (needs a running server + Playwright/Chromium)
+npm run build && npm start &
+BASE_URL=http://localhost:3000 npm run e2e   # functional suites (ledger, programmes, attendance, reports, security)
+BASE_URL=http://localhost:3000 npm run e2e:responsive   # 390/768/1024/1366/1920 px, ~15 min; screenshots in e2e/.output/responsive/
 ```
 
 ## Environment variables
@@ -57,33 +71,57 @@ npm run build       # production build
 | `SESSION_TTL_DAYS` | Session lifetime (default 7) |
 | `COOKIE_SECURE` | `true` behind HTTPS (production) |
 | `APP_ORIGIN` | Public origin, e.g. `https://ledger.example.org` (CSRF origin check) |
+| `ALLOW_SIGNUP` | `true` enables public sign-up. **Default: disabled.** Enable only to create the first account. |
+| `CHROMIUM_PATH` | Optional Chromium binary for PDF reports (the Docker image ships one) |
+| `PDF_MAX_PAGES` | Largest PDF (estimated pages) the server will render; bigger reports are refused for PDF and should be filtered or exported to Excel. Default 200 |
+| `PDF_CONCURRENCY` | Number of PDF jobs rendered at the same time. Default 1 |
+| `CLIENT_IP_HEADER` | Optional. Header the hosting platform sets to the real client IP, used for rate limiting and the audit log. Leave unset behind Caddy (VPS). On Render set `true-client-ip`: Render keeps a client-supplied `X-Forwarded-For`, so that header can be spoofed there |
 
 ## Deployment (VPS with Docker Compose)
 
+Step-by-step Ubuntu guide: **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
+Go-live checklist: [`docs/DEPLOYMENT-CHECKLIST.md`](docs/DEPLOYMENT-CHECKLIST.md).
+
 ```bash
-cp .env.docker.example .env.docker     # set a strong POSTGRES_PASSWORD, APP_ORIGIN, COOKIE_SECURE=true
-docker compose --env-file .env.docker up -d --build
+cp .env.docker.example .env.docker && chmod 600 .env.docker   # fill in (openssl rand -hex 24 …)
+sudo scripts/ops/check-env.sh .env.docker     # refuses dev credentials / insecure settings
+sudo scripts/ops/deploy.sh                    # build → verified backup → migrate → switch app → health
 ```
 
-Compose starts three services:
+| Script (`scripts/ops/`) | Purpose |
+|---|---|
+| `check-env.sh` | Production environment preflight |
+| `deploy.sh` | Deploy the checked-out commit. Images are tagged with the commit. If the backup or a migration fails, the running app is left untouched |
+| `rollback.sh [VERSION]` | Switch back to an earlier image. Refuses when the database has a migration the old version does not know |
+| `pg-backup.sh` | Verified `pg_dump` with checksum and retention. Runs before every migration and from cron: `docker compose --env-file .env.docker run --rm --no-deps backup` |
+| `restore-verify.sh DUMP` | Restore into a throw-away database and compare integrity and locked-month fingerprints with the live one. Production is not touched |
+| `restore.sh [--to-version V] DUMP` | Disaster recovery. The current database is renamed and kept, never dropped |
+| `offsite-backup.sh` (service `offsite`) | Encrypts each new backup with the age **public** key, uploads it with rclone (S3/B2/SFTP…), downloads it again to verify, and pings `BACKUP_PING_URL`. Runs from cron after the local backup |
+| `offsite-status.sh` | Checks that off-site copies are current (no key needed) |
+| `offsite-restore-drill.sh --identity KEY` | Downloads, decrypts and verifies the newest off-site copy, then runs `restore-verify.sh` |
+| `verify-production.sh` | Read-only go-live and monthly verification of server, firewall, TLS, app role, backups and off-site copies |
 
-1. `db`: PostgreSQL 16 with a named volume `pgdata`, not exposed to the host.
-2. `migrate`: a one-shot job that runs `prisma migrate deploy`.
-3. `app`: the Next.js server on `127.0.0.1:3000`. It starts only after the migration succeeds.
+- **Health:** `GET /api/health` returns 200 when the app is up, the database is reachable and no migration has failed (a migration still running reports `running`, also 200). Otherwise it returns 503 and reveals no details. Docker and external uptime monitors use it.
+- **Memory:** a PDF with `PDF_MAX_PAGES=200` uses up to ~2.1 GB in the container. Use at least 4 GB RAM (8 GB recommended), or `PDF_MAX_PAGES=60` on 2 GB. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+- **Database roles:** the app connects as the restricted role `ledger_app` (`APP_DB_PASSWORD`). It can only read and write rows, has no DDL, and can only append to history and the audit log. Migrations, backups and restores use the owner. See [`docs/DB-ROLES.md`](docs/DB-ROLES.md).
 
-Put a TLS reverse proxy in front of it, for example Caddy:
+## Forgotten password (server operator)
 
+```bash
+docker compose --env-file .env.docker exec -it app node scripts/reset-password.mjs <username>             # prompts twice
+docker compose --env-file .env.docker exec -it app node scripts/reset-password.mjs <username> --generate  # prints a temporary password once
 ```
-ledger.example.org {
-    reverse_proxy 127.0.0.1:3000
-}
+
+The command asks you to retype the username. It signs the user out everywhere and is
+recorded in the audit log. Users can change their own password under **অ্যাকাউন্ট সেটিংস**.
+
+## Integrity check (read-only)
+
+```bash
+docker compose --env-file .env.docker exec app node scripts/check-integrity.mjs   # exit 0 = OK
 ```
 
-**Updating:** run `git pull && docker compose --env-file .env.docker up -d --build`.
-New migrations are applied automatically.
-
-**Backups:** run
-`docker compose exec db pg_dump -U ledger office_ledger | gzip > backup-$(date +%F).sql.gz`.
+Keep the "Locked-month fingerprints" output from before an upgrade and compare it afterwards.
 
 ## Security notes
 
