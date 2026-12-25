@@ -561,7 +561,31 @@ export async function updateMember(ctx: LedgerCtx, memberId: string, input: unkn
   });
 }
 
-async function changeJoiningDate(tx: Tx, ctx: LedgerCtx, m: MemberRow, next: string) {
+type JoiningDateTarget = Pick<MemberRow, "id" | "personId" | "status" | "joiningDate" | "promotedFromId" | "ledgerType"> & {
+  /** All assignments, newest first. */
+  assignments: Pick<MemberRow["assignments"][number], "id" | "orgUnitId" | "effectiveTo">[];
+};
+
+/** Updates a membership's oath date after the checks below (used by the edit form and by Excel import). */
+export async function changeJoiningDate(tx: Tx, ctx: LedgerCtx, m: JoiningDateTarget, next: string) {
+  await checkJoiningDateChange(tx, ctx, m, next);
+  const prev = toISODate(m.joiningDate);
+  const first = m.assignments[m.assignments.length - 1]!;
+  // Update the membership and its first assignment together (deferred-free order).
+  if (next < prev) {
+    await tx.member.update({ where: { id: m.id }, data: { joiningDate: toDate(next) } });
+    await tx.memberAssignment.update({ where: { id: first.id }, data: { effectiveFrom: toDate(next) } });
+  } else {
+    await tx.memberAssignment.update({ where: { id: first.id }, data: { effectiveFrom: toDate(next) } });
+    await tx.member.update({ where: { id: m.id }, data: { joiningDate: toDate(next) } });
+  }
+}
+
+/**
+ * Throws if the oath date cannot move to `next` without changing recorded history.
+ * Read-only, so the Excel import preview can show the reason per row.
+ */
+export async function checkJoiningDateChange(tx: Tx, ctx: LedgerCtx, m: JoiningDateTarget, next: string) {
   if (m.status !== "ACTIVE") throw new AppError("CONFLICT", "নিষ্ক্রিয় রেকর্ডের শপথের তারিখ পরিবর্তন করা যায় না");
   assertNotFuture(next, "শপথের তারিখ");
   const prev = toISODate(m.joiningDate);
@@ -586,14 +610,6 @@ async function changeJoiningDate(tx: Tx, ctx: LedgerCtx, m: MemberRow, next: str
     to,
     memberId: next > prev ? m.id : undefined,
   });
-  // Update the membership and its first assignment together (deferred-free order).
-  if (next < prev) {
-    await tx.member.update({ where: { id: m.id }, data: { joiningDate: toDate(next) } });
-    await tx.memberAssignment.update({ where: { id: first.id }, data: { effectiveFrom: toDate(next) } });
-  } else {
-    await tx.memberAssignment.update({ where: { id: first.id }, data: { effectiveFrom: toDate(next) } });
-    await tx.member.update({ where: { id: m.id }, data: { joiningDate: toDate(next) } });
-  }
 }
 
 // ---------------------------------------------------------------------------

@@ -477,3 +477,17 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
   - Other formats are refused. The PDF page limit applies.
   - The download is written to the audit log.
 - No database change.
+
+## শপথের তারিখ সংশোধন via Excel (Export → edit → Import)
+
+- "বর্তমান তালিকা Export" now also writes a **hidden আইডি column**. Edit the শপথের তারিখ cells in that file and import it: matched rows show as **সংশোধন** with old → new date. Nothing new is added, and unchanged rows stay unchanged.
+- Each changed date goes through the same checks as the edit form (`checkJoiningDateChange`):
+  - the date cannot be in the future
+  - it cannot be after the person's first unit change
+  - it cannot be changed for a person who came by a ledger change
+  - it cannot hide or add recorded attendance (`assertNoHistoryImpact`)
+- A refused row shows the reason. Other rows can be imported with "ভুল সারি বাদ দিয়ে".
+- The oath date and the unit cannot both change in one row.
+- Columns missing from the file (মোবাইল, Department, Series) keep their stored value. They are no longer cleared.
+- Confirm re-checks against the database (fingerprint). It updates the membership and its first assignment together and writes an audit entry. Attendance stays byte-identical (tested).
+- No schema change.
