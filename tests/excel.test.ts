@@ -65,7 +65,7 @@ describe("Excel template & export", () => {
     expect(units[0]).toBe("রেডিয়্যান্ট একাডেমি");
   });
 
-  it("export has only name, unit and joining date for this account/ledger/filter; re-importing it adds nobody by accident", async () => {
+  it("export has name, unit, joining date (+ hidden ID) for this account/ledger/filter; re-importing it changes nothing", async () => {
     const { ctx, u } = await setup();
     await createMember(ctx, "SATHI", { orgUnitId: u.w1, name: "রফিক", mobile: "01711000000", joiningDate: OLD });
     await createMember(ctx, "SATHI", { orgUnitId: u.w3, name: "শফিক", joiningDate: OLD });
@@ -78,7 +78,8 @@ describe("Excel template & export", () => {
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
     const ws = wb.getWorksheet("জনশক্তি")!;
     expect(ws.rowCount).toBe(3);
-    expect(ws.getRow(1).values).toEqual([undefined, "নাম *", "সাংগঠনিক ইউনিট *", "শপথের তারিখ *"]);
+    expect(ws.getRow(1).values).toEqual([undefined, "নাম *", "সাংগঠনিক ইউনিট *", "শপথের তারিখ *", "আইডি"]);
+    expect(ws.getColumn(4).hidden).toBe(true);
     expect(ws.getRow(2).getCell(1).value).toBe("রফিক");
     expect(ws.getRow(2).getCell(2).value).toBe("উত্তর থানা / ওয়ার্ড ১");
 
@@ -88,9 +89,9 @@ describe("Excel template & export", () => {
     expect(wb2.getWorksheet("জনশক্তি")!.rowCount).toBe(2);
 
     const preview = await createImportPreview(ctx, "SATHI", buf, "export.xlsx");
-    // Import only adds people: the same names in the same units are flagged as duplicates.
-    expect(preview.summary).toMatchObject({ total: 2, duplicate: 2, new: 0, update: 0, error: 0 });
-    expect((await confirmImport(ctx, preview.batchId, {})).created).toBe(0);
+    // Rows carry their hidden ID, so they match the same people: nothing new, nothing changed.
+    expect(preview.summary).toMatchObject({ total: 2, unchanged: 2, duplicate: 0, new: 0, update: 0, error: 0 });
+    expect(await confirmImport(ctx, preview.batchId, {})).toMatchObject({ created: 0, updated: 0 });
   });
 });
 
@@ -188,13 +189,13 @@ describe("Excel import confirm", () => {
 
     const buf = await xlsx([
       [a.code, "উপস্থিত ভাই", "দক্ষিণ থানা / ওয়ার্ড ৩", null, null, null, OLD, LAST_MONTH], // back-dated transfer
-      [a.code, "উপস্থিত ভাই", "উত্তর থানা / ওয়ার্ড ১", null, null, null, LAST_MONTH, null], // joining change
+      [a.code, "উপস্থিত ভাই", "উত্তর থানা / ওয়ার্ড ১", null, null, null, addDaysISO(LAST_MONTH, 10), null], // oath date after his recorded attendance
       [null, "পুরনো নতুন", "উত্তর থানা / ওয়ার্ড ১", null, null, null, LAST_MONTH, null], // back-dated new
     ]);
     const p = await createImportPreview(ctx, "SATHI", buf, "x.xlsx");
     expect(p.rows.map((r) => r.status === "ERROR")).toEqual([true, true, false]);
     expect(p.rows[0]!.errors[0]!.column).toBe("ইউনিট পরিবর্তনের কার্যকর তারিখ"); // would contradict recorded attendance
-    expect(p.rows[1]!.errors.some((e) => e.message.includes("শপথের তারিখ পরিবর্তন করা যায় না"))).toBe(true);
+    expect(p.rows[1]!.errors.some((e) => e.column === "শপথের তারিখ")).toBe(true); // would drop recorded attendance
     expect((await confirmImport(ctx, p.batchId, { skipErrorRows: true })).created).toBe(1); // earlier months are open
 
     // a valid name update leaves attendance byte-for-byte identical
@@ -202,6 +203,51 @@ describe("Excel import confirm", () => {
     expect((await confirmImport(ctx, p2.batchId, {})).updated).toBe(1);
     expect(await db.attendance.findMany({ orderBy: { id: "asc" } })).toEqual(before);
     expect((await db.member.findUniqueOrThrow({ where: { id: a.id } })).joiningDate.toISOString().slice(0, 10)).toBe(OLD);
+  });
+});
+
+describe("শপথের তারিখ সংশোধন: Export → তারিখ বদল → Import", () => {
+  it("updates many oath dates at once; rows that would contradict recorded attendance are refused with the reason", async () => {
+    const { ctx, u, accountId } = await setup();
+    const a = await createMember(ctx, "SATHI", { orgUnitId: u.w1, name: "প্রথম ভাই", joiningDate: THIS_MONTH });
+    const b = await createMember(ctx, "SATHI", { orgUnitId: u.w3, name: "দ্বিতীয় ভাই", joiningDate: THIS_MONTH });
+    const c = await createMember(ctx, "SATHI", { orgUnitId: u.w1, name: "তৃতীয় ভাই", joiningDate: OLD });
+    const s = await insertSession(accountId, u.w1, addDaysISO(LAST_MONTH, 3));
+    await insertAttendance(s.id, c.id, u.w1, "PRESENT");
+    const before = await db.attendance.findMany({ orderBy: { id: "asc" } });
+
+    // The user edits the exported file: earlier dates for a and b, a later one for c (after his attendance).
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildExport(ctx, "SATHI", {})) as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet("জনশক্তি")!;
+    const fix: Record<string, string> = { "প্রথম ভাই": OLD, "দ্বিতীয় ভাই": LAST_MONTH, "তৃতীয় ভাই": addDaysISO(LAST_MONTH, 10) };
+    ws.eachRow((row, n) => {
+      if (n > 1) row.getCell(3).value = new Date(`${fix[String(row.getCell(1).value)]}T00:00:00Z`);
+    });
+    const p = await createImportPreview(ctx, "SATHI", Buffer.from(await wb.xlsx.writeBuffer()), "fixed.xlsx");
+    expect(p.summary).toMatchObject({ total: 3, update: 2, error: 1, new: 0 });
+    const bad = p.rows.find((r) => r.status === "ERROR")!;
+    expect(bad.values.name).toBe("তৃতীয় ভাই");
+    expect(bad.errors[0]!.column).toBe("শপথের তারিখ");
+    expect(p.rows.find((r) => r.values.name === "প্রথম ভাই")!.changes).toEqual([{ field: "শপথের তারিখ", from: expect.any(String), to: expect.any(String) }]);
+
+    expect(await confirmImport(ctx, p.batchId, { skipErrorRows: true })).toMatchObject({ created: 0, updated: 2, skippedErrors: 1 });
+    const jd = async (id: string) => (await db.member.findUniqueOrThrow({ where: { id }, include: { assignments: true } }));
+    expect((await jd(a.id)).joiningDate.toISOString().slice(0, 10)).toBe(OLD);
+    expect((await jd(a.id)).assignments[0]!.effectiveFrom.toISOString().slice(0, 10)).toBe(OLD);
+    expect((await jd(b.id)).joiningDate.toISOString().slice(0, 10)).toBe(LAST_MONTH);
+    expect((await jd(c.id)).joiningDate.toISOString().slice(0, 10)).toBe(OLD); // refused row untouched
+    expect(await db.attendance.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+    const log = await db.auditLog.findFirst({ where: { accountId, action: "import.confirm" } });
+    expect(log).not.toBeNull();
+  });
+
+  it("an oath date and a unit change in the same row are refused", async () => {
+    const { ctx, u } = await setup();
+    const a = await createMember(ctx, "SATHI", { orgUnitId: u.w1, name: "ভাই", joiningDate: THIS_MONTH });
+    const p = await createImportPreview(ctx, "SATHI", await xlsx([[a.code, "ভাই", "দক্ষিণ থানা / ওয়ার্ড ৩", null, null, null, OLD, TODAY]]), "x.xlsx");
+    expect(p.rows[0]!.status).toBe("ERROR");
+    expect(p.rows[0]!.errors.some((e) => e.column === "শপথের তারিখ")).toBe(true);
   });
 });
 

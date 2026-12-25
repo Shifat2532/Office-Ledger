@@ -155,7 +155,26 @@ function assert(c, m) { if (!c) throw new Error('ASSERT: ' + m); log('ok', m); }
   const exPath = S + 'export.xlsx'; await dl.saveAs(exPath);
   const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.readFile(exPath);
   assert(wb2.getWorksheet('জনশক্তি').rowCount === 35, 'export has 34 members + header');
-  assert(JSON.stringify(wb2.getWorksheet('জনশক্তি').getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'শপথের তারিখ *']), 'export: only name, unit, joining date');
+  const exWs = wb2.getWorksheet('জনশক্তি');
+  assert(JSON.stringify(exWs.getRow(1).values.filter(Boolean)) === JSON.stringify(['নাম *', 'সাংগঠনিক ইউনিট *', 'শপথের তারিখ *', 'আইডি']) && exWs.getColumn(4).hidden, 'export: name, unit, joining date (+ hidden ID)');
+
+  // ---- শপথের তারিখ সংশোধন: edit dates in the exported file → Import → preview shows the changes → confirm
+  const fixNames = ['ইমপোর্ট সাথী 1', 'ইমপোর্ট সাথী 2'];
+  exWs.eachRow((row, n) => { if (n > 1 && fixNames.includes(String(row.getCell(1).value))) row.getCell(3).value = new Date('2026-02-15T00:00:00Z'); });
+  await wb2.xlsx.writeFile(S + 'export-fixed.xlsx');
+  await p.goto(base + '/ledger/sathi/import'); await p.waitForLoadState('networkidle');
+  await p.setInputFiles('input[type=file]', S + 'export-fixed.xlsx');
+  await p.waitForSelector('text=নিশ্চিত করে Import করুন');
+  const fixCounts = (await p.locator('button[aria-pressed] span.text-lg').allTextContents()).join(',');
+  assert(fixCounts === '৩৪,০,২,০,০,৩২', `oath-date fix preview: 2 updates, 32 unchanged, nothing new (${fixCounts})`);
+  await p.click('button[aria-pressed]:has-text("সংশোধন")').catch(() => {});
+  assert(await p.locator('text=শপথের তারিখ').count() >= 2, 'preview lists the শপথের তারিখ changes');
+  await p.screenshot({ path: S + 'import-oath-fix.png', fullPage: true });
+  await p.click('button:has-text("নিশ্চিত করে Import করুন")');
+  await p.waitForSelector('text=Import সম্পন্ন');
+  const fixed = await (await p.request.get(base + '/api/ledgers/sathi/members?q=' + encodeURIComponent('ইমপোর্ট সাথী 1'))).json();
+  const one = (fixed.items || fixed.data || []).find((m) => m.name === 'ইমপোর্ট সাথী 1');
+  assert(one && one.joiningDate === '2026-02-15', `oath date updated in the database (${one && one.joiningDate})`);
 
   // ---- member detail: promote to সদস্য, history kept
   // M-00001 was transferred today → same-day ledger change is correctly refused; verify the message

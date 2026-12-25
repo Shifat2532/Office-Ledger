@@ -6,10 +6,10 @@ import { audit } from "../audit";
 import { assertLedgerAllowed, type LedgerCtx } from "./scope";
 import { loadUnitTree, pathKey, type UnitTree } from "./unit-tree";
 import { assertNoHistoryImpact, assertNotFuture } from "./history-guard";
-import { findDuplicates, insertMembers, listAllMembers, transferOne, type CleanCreate, type DuplicateCandidate } from "./members";
+import { changeJoiningDate, checkJoiningDateChange, findDuplicates, insertMembers, listAllMembers, transferOne, type CleanCreate, type DuplicateCandidate } from "./members";
 import { personFields } from "@/lib/member-validation";
 import { bnToEnDigits, normalizeMobile, normalizeName } from "@/lib/normalize";
-import { isValidISODate, toDate, toISODate, todayISO } from "@/lib/dates";
+import { formatDMY, isValidISODate, toDate, toISODate, todayISO } from "@/lib/dates";
 import { LEDGER_LABEL, LEDGER_TITLE } from "@/lib/org-levels";
 import { z } from "zod";
 
@@ -87,7 +87,7 @@ function addInstructions(wb: ExcelJS.Workbook, ledger: LedgerType) {
     `১. '${DATA_SHEET}' শিটে প্রতি সারিতে একজনের নাম, ইউনিট ও শপথের তারিখ দিন।`,
     `২. 'সাংগঠনিক ইউনিট' ঘরে '${UNITS_SHEET}' শিটের নাম হুবহু লিখুন বা ড্রপডাউন থেকে বাছাই করুন।`,
     "৩. তারিখ দিন/মাস/বছর ফরম্যাটে দিন (যেমন 15/09/2026)।",
-    "৪. Import শুধু নতুন জনশক্তি যোগ করে। কারও তথ্য বদলাতে অ্যাপে তাঁর পাতা ব্যবহার করুন।",
+    "৪. নতুন সারি = নতুন জনশক্তি। শপথের তারিখ ঠিক করতে: অ্যাপ থেকে 'বর্তমান তালিকা Export' নিন, সেই ফাইলেই তারিখ বদলে Import করুন (ফাইলের লুকানো আইডি কলাম মুছবেন না, সারি অন্য ফাইলে কপি করবেন না)।",
     "৫. Import করার আগে সম্পূর্ণ প্রিভিউ দেখানো হবে — নতুন, ডুপ্লিকেট ও ভুল আলাদাভাবে।",
   ];
   lines.forEach((l, i) => {
@@ -120,7 +120,13 @@ export async function buildExport(ctx: LedgerCtx, ledger: LedgerType, query: unk
   const wb = new ExcelJS.Workbook();
   wb.creator = "Office Ledger";
   const ws = addDataSheet(wb, countActive(tree));
-  for (const m of items) ws.addRow({ name: m.name, unit: m.unitPath, joiningDate: toDate(m.joiningDate) });
+  // Hidden ID column: lets an edited export (e.g. corrected শপথের তারিখ) be imported back as updates.
+  const idCol = ws.getColumn(ws.columnCount + 1);
+  idCol.header = COLUMN_LABEL.code;
+  idCol.key = "code";
+  idCol.hidden = true;
+  ws.getRow(1).getCell(idCol.number).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  for (const m of items) ws.addRow({ name: m.name, unit: m.unitPath, joiningDate: toDate(m.joiningDate), code: m.code });
   addUnitsSheet(wb, tree);
   addInstructions(wb, ledger);
   await audit(db, ctx, "member.export", "member", null, { after: { ledger, count: items.length } });
@@ -131,7 +137,8 @@ export async function buildExport(ctx: LedgerCtx, ledger: LedgerType, query: unk
 // Import: parse → analyse → preview (stored) → confirm
 // ---------------------------------------------------------------------------
 
-export type RawRow = { row: number; values: Partial<Record<ColKey, string>> };
+/** `absent`: optional columns the file does not have; an update keeps the stored value for those. */
+export type RawRow = { row: number; values: Partial<Record<ColKey, string>>; absent?: ColKey[] };
 export type CellError = { column: string; message: string };
 export type Change = { field: string; from: string | null; to: string | null };
 
@@ -223,6 +230,7 @@ export async function parseWorkbook(buf: Buffer): Promise<RawRow[]> {
     });
   }
 
+  const absent = (["mobile", "department", "series"] as const).filter((k) => !colIndex.has(k));
   const rows: RawRow[] = [];
   for (let r = 2; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
@@ -237,7 +245,7 @@ export async function parseWorkbook(buf: Buffer): Promise<RawRow[]> {
       }
     }
     if (!any) continue;
-    rows.push({ row: r, values });
+    rows.push(absent.length ? { row: r, values, absent } : { row: r, values });
     if (rows.length > MAX_IMPORT_ROWS) throw new AppError("VALIDATION", `একবারে সর্বোচ্চ ${MAX_IMPORT_ROWS}টি সারি Import করা যায়`);
   }
   if (!rows.length) throw new AppError("VALIDATION", "ফাইলে কোনো তথ্য পাওয়া যায়নি");
@@ -251,6 +259,7 @@ type Resolved = {
     personId: string;
     person: { name: string; mobile: string | null; department: string | null; series: string | null };
     transfer?: { orgUnitId: string; effectiveDate: string };
+    joiningDate?: string;
   };
 };
 
@@ -268,13 +277,13 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
   const existing = codes.length
     ? await tx.member.findMany({
         where: { accountId: ctx.accountId, ledgerType: ledger, status: "ACTIVE", person: { code: { in: codes } } },
-        include: { person: true, assignments: { orderBy: { effectiveFrom: "desc" }, take: 1 } },
+        include: { person: true, assignments: { orderBy: { effectiveFrom: "desc" } } },
       })
     : [];
   const byCode = new Map(existing.map((m) => [m.person.code.toUpperCase(), m]));
   const seenCodes = new Map<string, number>();
 
-  for (const { row, values } of raw) {
+  for (const { row, values, absent } of raw) {
     const errors: CellError[] = [];
     const errAt = (key: ColKey, message: string) => errors.push({ column: COLUMN_LABEL[key], message });
 
@@ -315,8 +324,18 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
         out.push({ ...base, kind: "UPDATE", status: "ERROR", resolved: {} });
         continue;
       }
-      if (joining && joining !== toISODate(m.joiningDate)) {
-        errAt("joiningDate", "Import-এর মাধ্যমে শপথের তারিখ পরিবর্তন করা যায় না (ইতিহাস সুরক্ষা)। সদস্যের পাতা থেকে সংশোধন করুন।");
+      // শপথের তারিখ: same checks as the edit form; the reason is shown per row.
+      let newJoining: string | undefined;
+      if (joining && joining <= today && joining !== toISODate(m.joiningDate)) {
+        if (unitId && unitId !== curUnit) errAt("joiningDate", "একই সারিতে শপথের তারিখ ও ইউনিট একসাথে বদলানো যায় না; আগে একটি, পরে অন্যটি করুন");
+        else {
+          try {
+            await checkJoiningDateChange(tx, ctx, m, joining);
+            newJoining = joining;
+          } catch (e) {
+            errAt("joiningDate", (e as Error).message);
+          }
+        }
       }
       let transfer: { orgUnitId: string; effectiveDate: string } | undefined;
       if (unitId && unitId !== curUnit) {
@@ -336,7 +355,14 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
         out.push({ ...base, kind: "UPDATE", status: "ERROR", memberId: m.id, resolved: {} });
         continue;
       }
-      const next = p.data;
+      // A column the file does not have (e.g. মোবাইল in an exported list) leaves that detail as it is.
+      const keep = new Set(absent ?? []);
+      const next = {
+        ...p.data,
+        mobile: keep.has("mobile") ? m.person.mobile : p.data.mobile,
+        department: keep.has("department") ? m.person.department : p.data.department,
+        series: keep.has("series") ? m.person.series : p.data.series,
+      };
       const changes: Change[] = [];
       const cmp = (field: string, from: string | null, to: string | null) => {
         if ((from ?? "") !== (to ?? "")) changes.push({ field, from, to });
@@ -346,6 +372,7 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
       cmp(COLUMN_LABEL.department, m.person.department, next.department);
       cmp(COLUMN_LABEL.series, m.person.series, next.series);
       if (transfer) cmp(COLUMN_LABEL.unit, tree.byId.get(curUnit)!.path, `${tree.byId.get(transfer.orgUnitId)!.path} (${transfer.effectiveDate} থেকে)`);
+      if (newJoining) cmp(COLUMN_LABEL.joiningDate, formatDMY(toISODate(m.joiningDate)), formatDMY(newJoining));
       const nameChanged = normalizeName(next.name) !== m.person.nameNormalized;
       const mobileChanged = normalizeMobile(next.mobile) !== m.person.mobileNormalized;
       let duplicates: DuplicateCandidate[] = [];
@@ -365,7 +392,7 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
         memberId: m.id,
         changes,
         duplicates,
-        resolved: changes.length ? { update: { memberId: m.id, personId: m.personId, person: next, transfer } } : {},
+        resolved: changes.length ? { update: { memberId: m.id, personId: m.personId, person: next, transfer, joiningDate: newJoining } } : {},
       });
       continue;
     }
@@ -503,6 +530,14 @@ export async function confirmImport(ctx: LedgerCtx, batchId: string, input: unkn
             series: u.person.series,
           },
         });
+        if (u.joiningDate) {
+          const m = await tx.member.findFirst({
+            where: { id: u.memberId, accountId: ctx.accountId, ledgerType: batch.ledgerType },
+            include: { assignments: { orderBy: { effectiveFrom: "desc" } } },
+          });
+          if (!m) throw new AppError("CONFLICT", "প্রিভিউয়ের পর ডাটাবেসের তথ্য পরিবর্তিত হয়েছে। ফাইলটি আবার আপলোড করে প্রিভিউ দেখুন।");
+          await changeJoiningDate(tx, ctx, m, u.joiningDate);
+        }
         if (u.transfer) {
           assertNotFuture(u.transfer.effectiveDate);
           await transferOne(tx, ctx, tree, u.memberId, u.transfer.orgUnitId, u.transfer.effectiveDate);

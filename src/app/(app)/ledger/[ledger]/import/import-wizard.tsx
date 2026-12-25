@@ -127,7 +127,7 @@ export function ImportWizard({ ledger }: { ledger: LedgerKey }) {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h2 className="font-semibold">১. Template ডাউনলোড করুন</h2>
-              <p className="text-sm text-slate-600">Template-এ তিনটি ঘর: নাম, ইউনিট ও শপথের তারিখ। ইউনিটের ড্রপডাউন থাকবে। Import শুধু নতুন জনশক্তি যোগ করে; কারও তথ্য বদলাতে তালিকা থেকে তাঁর পাতা খুলুন।</p>
+              <p className="text-sm text-slate-600">Template-এ তিনটি ঘর: নাম, ইউনিট ও শপথের তারিখ। ইউনিটের ড্রপডাউন থাকবে। নতুন সারি থেকে নতুন জনশক্তি যোগ হয়। সবার শপথের তারিখ একসাথে ঠিক করতে “বর্তমান তালিকা Export” নিন, সেই ফাইলেই তারিখগুলো বদলে এখানে Import করুন।</p>
               <div className="flex flex-wrap gap-2">
                 <DownloadLink href={`${ledgerApi(ledger)}/template`} label="Template" className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50">
                   <Download className="size-4" /> Template

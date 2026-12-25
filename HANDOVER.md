@@ -38,7 +38,7 @@ src/app/(app)/ledger/[ledger]/      লেজারের পাতাগুল�
   take-attendance.tsx               উপস্থিতি নেওয়ার পাতা (+ কর্মসূচি/পরামর্শ/সিদ্ধান্ত, দোয়া)
   members/                          সাথী/সদস্য তালিকা ও প্রত্যেকের পাতা
   report/ , report-preview/         রিপোর্ট পাতা ও PDF প্রিভিউ
-  bulk-add/ , import/               একসাথে অনেকজন যোগ, Excel import
+  bulk-add/ , import/               একসাথে অনেকজন যোগ, Excel import (Export করা ফাইলে শপথের তারিখ বদলে Import করলে সংশোধন হয়)
   sessions/ , programmes/           সেশন ও প্রোগ্রাম
 src/app/(app)/settings/structure/   ইউনিট পাতা
 src/app/(auth)/                     লগইন / সাইনআপ
