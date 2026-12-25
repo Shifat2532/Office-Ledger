@@ -104,6 +104,25 @@ describe("member creation & identity", () => {
     const e3 = await err(add(ctx, units.w3, "x", { mobile: "01811000000" }, "KORMI"));
     expect(e3.code).toBe("DUPLICATE");
   });
+
+  it("সেক্রেটারিয়েট / দায়িত্বশীল rosters are checked alone: the same সাথী or সদস্য can be added there", async () => {
+    const { ctx, units } = await setup();
+    const root = ctx.scopeOrgUnitId;
+    await add(ctx, root, "করিম উদ্দিন", { mobile: "01911000000" });
+    await add(ctx, root, "রহিম উদ্দিন", {}, "SODOSSO");
+    for (const ledger of ["SECRETARIAT", "DAYITTOSHIL"] as const) {
+      await createMember(ctx, ledger, { orgUnitId: root, name: "করিম উদ্দিন", mobile: "01911000000", joiningDate: TWO_MONTHS_AGO });
+      await createMember(ctx, ledger, { orgUnitId: root, name: "রহিম উদ্দিন", joiningDate: TWO_MONTHS_AGO });
+      // within the same roster, still a duplicate
+      expect((await err(createMember(ctx, ledger, { orgUnitId: root, name: "করিম  উদ্দিন", joiningDate: TWO_MONTHS_AGO }))).code).toBe("DUPLICATE");
+    }
+    // and the meeting rosters do not make the ladder ledgers see duplicates either
+    await createMember(ctx, "SECRETARIAT", { orgUnitId: root, name: "শুধু সেক্রেটারি", joiningDate: TWO_MONTHS_AGO });
+    await add(ctx, root, "শুধু সেক্রেটারি");
+    // the ladder (সদস্য / সাথী / কর্মী) is still checked together
+    expect((await err(add(ctx, root, "করিম উদ্দিন", {}, "KORMI"))).code).toBe("DUPLICATE");
+    expect(units.w1).toBeTruthy();
+  });
 });
 
 describe("listing, filtering, search, pagination", () => {

@@ -13,6 +13,7 @@ const schema = z.object({
 });
 
 export const POST = authedRoute<{ ledger: string }>(async (req, { auth, params }) => {
-  assertLedgerAllowed(auth, ledgerParam(params.ledger));
-  return NextResponse.json({ candidates: await checkDuplicates(auth, parse(schema, await readJson(req))) });
+  const ledger = ledgerParam(params.ledger);
+  assertLedgerAllowed(auth, ledger);
+  return NextResponse.json({ candidates: await checkDuplicates(auth, ledger, parse(schema, await readJson(req))) });
 });

@@ -491,3 +491,13 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
 - Columns missing from the file (মোবাইল, Department, Series) keep their stored value. They are no longer cleared.
 - Confirm re-checks against the database (fingerprint). It updates the membership and its first assignment together and writes an audit entry. Attendance stays byte-identical (tested).
 - No schema change.
+
+## Duplicate check per ledger group
+
+- Before this change, the duplicate check (name+unit or mobile) looked at every person in the account. So a সাথী or সদস্য added to সেক্রেটারিয়েট or দায়িত্বশীল বৈঠক was flagged as DUPLICATE and could not be imported or added.
+- Now `findDuplicates` takes the ledger and only compares within its group (`duplicateLedgerGroup`):
+  - সদস্য / সাথী / কর্মী are checked together, as before.
+  - সেক্রেটারিয়েট is checked alone.
+  - দায়িত্বশীল বৈঠক is checked alone.
+- This covers single add, bulk add, Excel import, edit and the live duplicate check.
+- No schema change.

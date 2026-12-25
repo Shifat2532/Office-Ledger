@@ -33,6 +33,15 @@ export function levelsFrom(level: OrgLevelKey): OrgLevelKey[] {
 
 /** All ledgers in display order. */
 export const LEDGER_TYPES = ["SECRETARIAT", "DAYITTOSHIL", "SODOSSO", "SATHI", "KORMI"] as const;
+
+/**
+ * Ledgers whose people are checked against each other for duplicates. সদস্য / সাথী /
+ * কর্মী are one ladder (a person is on one of them); সেক্রেটারিয়েট and দায়িত্বশীল বৈঠক
+ * are separate rosters of people who are also on that ladder, so each is checked alone.
+ */
+export function duplicateLedgerGroup(ledger: (typeof LEDGER_TYPES)[number]): (typeof LEDGER_TYPES)[number][] {
+  return ledger === "SECRETARIAT" || ledger === "DAYITTOSHIL" ? [ledger] : ["SODOSSO", "SATHI", "KORMI"];
+}
 export type LedgerKey = (typeof LEDGER_TYPES)[number];
 
 /** The ledgers people can be promoted along (কর্মী → সাথী → সদস্য). */

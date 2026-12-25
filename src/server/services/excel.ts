@@ -381,6 +381,7 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
           tx,
           ctx.accountId,
           tree,
+          ledger,
           [{ nameNormalized: normalizeName(next.name), mobileNormalized: normalizeMobile(next.mobile), unitId: unitId! }],
           [m.personId],
         )) as [DuplicateCandidate[]];
@@ -424,7 +425,7 @@ export async function analyseRows(tx: Tx, ctx: LedgerCtx, ledger: LedgerType, tr
     mobileNormalized: normalizeMobile(r.resolved.create!.mobile),
     unitId: r.resolved.create!.orgUnitId,
   }));
-  const dbDups = await findDuplicates(tx, ctx.accountId, tree, probes);
+  const dbDups = await findDuplicates(tx, ctx.accountId, tree, ledger, probes);
   newRows.forEach((r, i) => {
     const pr = probes[i]!;
     r.duplicates = dbDups[i]!;
