@@ -176,6 +176,18 @@ const NAMES = ['আব্দুল্লাহ আল মাহমুদ', 'হ�
   assert(await p.locator('[data-testid=matrix] th', { hasText: 'আনুগত্যের হার' }).count() === 1, 'report page has an আনুগত্যের হার column');
   const rates = await p.locator('[data-testid=row-rate]').allTextContents();
   assert(rates.length > 0 && rates.every((x) => /^[০-৯]+%$|^—$/.test(x.trim())), `rates shown as percentages (${rates.slice(0, 4).join(', ')})`);
+  // A download at the end of every row: that person's own report.
+  const personLinks = p.locator('[data-testid=person-report]');
+  assert(await personLinks.count() === rates.length && await p.locator('[data-testid=matrix] th', { hasText: 'রিপোর্ট' }).count() === 1, `every row has a personal-report download (${await personLinks.count()})`);
+  const firstName = (await p.locator('[data-testid=matrix] tbody tr').first().locator('td').nth(1).textContent()).replace(/^[০-৯]+\.\s*/, '').trim();
+  const [pdl] = await Promise.all([p.waitForEvent('download'), personLinks.first().click()]);
+  await pdl.saveAs(S + 'p5-person.pdf');
+  assert(fs.readFileSync(S + 'p5-person.pdf').subarray(0, 5).toString() === '%PDF-' && /person-report/.test(pdl.suggestedFilename()), `personal report PDF downloaded (${pdl.suggestedFilename()})`);
+  if (poppler) {
+    const t = execFileSync('pdftotext', [S + 'p5-person.pdf', '-']).toString().replace(/\s+/g, '');
+    assert(t.includes(firstName.replace(/\s+/g, '')) && t.includes('আনুগত্যেরহার') && t.includes('ব্যক্তিগতরিপোর্ট') && t.includes('মাসভিত্তিকহিসাব'), `personal PDF: name (${firstName}), আনুগত্যের হার, month-wise totals`);
+    execFileSync('pdftoppm', ['-png', '-r', '90', '-f', '1', '-l', '1', S + 'p5-person.pdf', S + 'p5-person-pdf']);
+  }
   await p.click('a:has-text("PDF প্রিভিউ")');
   const fr = p.frameLocator('iframe[title="রিপোর্ট প্রিভিউ"]');
   await fr.locator('table.grid').first().waitFor();

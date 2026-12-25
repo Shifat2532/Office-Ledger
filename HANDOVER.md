@@ -48,7 +48,7 @@ src/components/numbered-lines.tsx   নম্বরসহ বক্সের ত
 src/components/ledger/              লেজারের সাধারণ অংশ (রিপোর্ট টেবিল, ডাউনলোড বোতাম, ফর্ম)
 src/lib/                            দুই দিকেই ব্যবহৃত ছোট function (তারিখ, বাংলা সংখ্যা, আনুগত্যের হার)
 src/server/services/                মূল business logic (সাথী, উপস্থিতি, রিপোর্ট, ইতিহাস-সুরক্ষা)
-src/server/reports/                 PDF/প্রিন্ট (html.ts, pdf.ts) ও Excel (xlsx.ts)
+src/server/reports/                 PDF/প্রিন্ট (html.ts, pdf.ts), Excel (xlsx.ts), ব্যক্তিগত রিপোর্ট (person.ts)
 prisma/schema.prisma                database-এর গঠন
 prisma/migrations/                  database পরিবর্তনের SQL (ক্রম অনুযায়ী)
 tests/                              Vitest test

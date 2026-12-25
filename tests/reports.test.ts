@@ -49,8 +49,8 @@ afterAll(async () => {
   await closePdfBrowser();
 });
 
-async function setup() {
-  const a = await makeAccount();
+async function setup(username?: string) {
+  const a = await makeAccount(username ? { username } : {});
   const u = {
     root: a.rootUnitId,
     north: (await unitByName(a.accountId, "উত্তর থানা")).id,
@@ -335,3 +335,48 @@ describe("rendering: HTML preview, PDF and Excel", () => {
 });
 
 void existsSync;
+
+describe("ব্যক্তিগত রিপোর্ট (one person, from the report page)", () => {
+  it("lists that person's programmes, month-wise totals and আনুগত্যের হার; nobody else", async () => {
+    const { ctx, m } = await setup();
+    const months = `${ym(LY, LM)},${ym(Y, M)}`;
+    const matrix = await buildMatrix(ctx, "SATHI", { periods: [makePeriod(LY, LM), makePeriod(Y, M)] });
+    const pid = (id: string) => matrix.rows.find((r) => r.memberIds.includes(id))!.personId;
+    const html = (await generateReport(ctx, "SATHI", "multi", "html", { months, person: pid(m.c.id) })).body as string;
+    // শেখ সাব্বির: last month ছুটি, this month সাথী বৈঠক ছুটি ছাড়া অনুপস্থিত; কুরআন ক্লাস not his unit → not listed.
+    expect(html).toContain("শেখ সাব্বির হোসেন");
+    expect(html).not.toContain("আব্দুল্লাহ আল মাহমুদ");
+    expect(html).not.toContain("মুশফিকুর রহমান");
+    expect(html).toContain('data-testid="person-rate">৫০%<');
+    expect(html).toContain("মাসভিত্তিক হিসাব");
+    expect((html.match(/<td class="st /g) ?? []).length).toBe(2);
+    expect(html).toContain('<td class="st v">ছুটি</td>');
+    expect(html).toContain('<td class="st a">ছুটি ছাড়া অনুপস্থিত</td>');
+    expect(html).not.toContain("কুরআন ক্লাস");
+    expect(html).toContain(`${TODAY.slice(8)}/${TODAY.slice(5, 7)}/${TODAY.slice(0, 4)}`.replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]!));
+    expect(html).toContain("শপথের তারিখ");
+
+    const a = (await generateReport(ctx, "SATHI", "multi", "html", { months, person: pid(m.a.id) })).body as string;
+    expect(a).toContain('data-testid="person-rate">১০০%<'); // present (late) and present → 100%
+    expect(a).toContain("উপস্থিত (লেট)");
+
+    const one = (await generateReport(ctx, "SATHI", "monthly", "html", { year: String(Y), month: String(M), person: pid(m.a.id) })).body as string;
+    expect(one).not.toContain("মাসভিত্তিক হিসাব"); // one month: no month-wise table
+
+    const pdf = await generateReport(ctx, "SATHI", "multi", "pdf", { months, person: pid(m.c.id) });
+    expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.fileName).toMatch(/^sathi-person-report-[0-9a-f]{8}-/);
+  }, 60_000);
+
+  it("only a person in the caller's report: others' or unknown ids are not found", async () => {
+    const mine = await setup();
+    const other = await setup("other-branch");
+    const months = `${ym(Y, M)}`;
+    const theirs = (await buildMatrix(other.ctx, "SATHI", { periods: [makePeriod(Y, M)] })).rows[0]!.personId;
+    for (const person of [theirs, "00000000-0000-0000-0000-000000000000", "abc"]) {
+      expect((await err(generateReport(mine.ctx, "SATHI", "multi", "html", { months, person }))).code).toBe("NOT_FOUND");
+    }
+    const ok = (await buildMatrix(mine.ctx, "SATHI", { periods: [makePeriod(Y, M)] })).rows[0]!.personId;
+    expect((await err(generateReport(mine.ctx, "SATHI", "multi", "xlsx", { months, person: ok }))).code).toBe("VALIDATION");
+  });
+});

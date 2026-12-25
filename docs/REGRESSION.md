@@ -462,3 +462,18 @@ No database change. The schema fingerprint stays at `fa457ec48c03fa2024d0d09c8a7
 - The unit button shows how many will be added ("৩টি ইউনিট যোগ করুন").
 - A read-only (locked) programme shows the items as a numbered list.
 - Stored values and parsing are unchanged (same newline-separated text). No database change.
+
+## ব্যক্তিগত রিপোর্ট (one person's PDF from the report page)
+
+- The রিপোর্ট page now ends every row with a **"PDF"** download, for one month or several. It gives that person's own report:
+  - name, unit, oath date, branch
+  - totals: মোট প্রোগ্রাম, উপস্থিত, লেট, ছুটি, অনুপস্থিত
+  - **আনুগত্যের হার**
+  - a month-wise table, when several months are selected
+  - every programme that applied to the person, with its date, mark and মন্তব্য
+- Built from the same report data, so numbers match the ledger report. Programmes before the oath date and other units' programmes are not listed.
+- API: the same report URL with `person=<personId>&format=pdf` (or `html`).
+  - Only a person who is a row of the caller's own report can be fetched; anything else returns NOT_FOUND.
+  - Other formats are refused. The PDF page limit applies.
+  - The download is written to the audit log.
+- No database change.
