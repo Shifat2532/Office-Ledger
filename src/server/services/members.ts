@@ -23,7 +23,7 @@ import {
 } from "@/lib/member-validation";
 import { normalizeMobile, normalizeName } from "@/lib/normalize";
 import { addDaysISO, toDate, toISODate } from "@/lib/dates";
-import { LEDGER_LABEL, ledgersForLevel } from "@/lib/org-levels";
+import { LEDGER_LABEL, duplicateLedgerGroup, ledgersForLevel } from "@/lib/org-levels";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -147,9 +147,11 @@ export async function findDuplicates(
   tx: Tx,
   accountId: string,
   tree: UnitTree,
+  ledger: LedgerType,
   probes: DupProbe[],
   excludePersonIds: string[] = [],
 ): Promise<DuplicateCandidate[][]> {
+  const group = duplicateLedgerGroup(ledger);
   const names = [...new Set(probes.map((p) => p.nameNormalized))];
   const mobiles = [...new Set(probes.map((p) => p.mobileNormalized).filter((m): m is string => !!m))];
   if (!names.length && !mobiles.length) return probes.map(() => []);
@@ -157,10 +159,12 @@ export async function findDuplicates(
     where: {
       accountId,
       id: { notIn: excludePersonIds },
+      memberships: { some: { ledgerType: { in: group } } },
       OR: [{ nameNormalized: { in: names } }, ...(mobiles.length ? [{ mobileNormalized: { in: mobiles } }] : [])],
     },
     include: {
       memberships: {
+        where: { ledgerType: { in: group } },
         orderBy: { joiningDate: "desc" },
         take: 1,
         include: { assignments: { orderBy: { effectiveFrom: "desc" }, take: 1 } },
@@ -210,12 +214,13 @@ export async function findDuplicates(
   });
 }
 
-export async function checkDuplicates(ctx: LedgerCtx, input: { name: string; mobile?: string | null; orgUnitId: string; excludePersonId?: string }) {
+export async function checkDuplicates(ctx: LedgerCtx, ledger: LedgerType, input: { name: string; mobile?: string | null; orgUnitId: string; excludePersonId?: string }) {
   const tree = await loadUnitTree(db, ctx);
   const [c] = await findDuplicates(
     db,
     ctx.accountId,
     tree,
+    ledger,
     [{ nameNormalized: normalizeName(input.name), mobileNormalized: normalizeMobile(input.mobile), unitId: input.orgUnitId }],
     input.excludePersonId ? [input.excludePersonId] : [],
   );
@@ -428,7 +433,7 @@ export async function createMember(ctx: LedgerCtx, ledger: LedgerType, input: un
     requireActiveUnit(tree, data.orgUnitId, ledger);
     await assertNoHistoryImpact(tx, { accountId: ctx.accountId, ledgerType: ledger, unitIds: [data.orgUnitId], from: data.joiningDate, to: null });
     if (!data.allowDuplicate) {
-      const [dups] = await findDuplicates(tx, ctx.accountId, tree, [
+      const [dups] = await findDuplicates(tx, ctx.accountId, tree, ledger, [
         { nameNormalized: normalizeName(data.name), mobileNormalized: normalizeMobile(data.mobile), unitId: data.orgUnitId },
       ]);
       if (dups!.length) throw duplicateError(dups!);
@@ -493,7 +498,7 @@ export async function validateNewRows(
     mobileNormalized: normalizeMobile(v.data.mobile),
     unitId: v.data.orgUnitId,
   }));
-  const dbDups = await findDuplicates(tx, ctx.accountId, tree, probes);
+  const dbDups = await findDuplicates(tx, ctx.accountId, tree, ledger, probes);
   const duplicates = new Map<number, { existing: DuplicateCandidate[]; inBatch: number[] }>();
   valid.forEach((v, i) => {
     const p = probes[i]!;
@@ -543,7 +548,7 @@ export async function updateMember(ctx: LedgerCtx, memberId: string, input: unkn
     const mobileNormalized = normalizeMobile(data.mobile);
 
     if (!data.allowDuplicate && (nameNormalized !== m.person.nameNormalized || mobileNormalized !== m.person.mobileNormalized)) {
-      const [dups] = await findDuplicates(tx, ctx.accountId, tree, [{ nameNormalized, mobileNormalized, unitId: before.unitId }], [m.personId]);
+      const [dups] = await findDuplicates(tx, ctx.accountId, tree, m.ledgerType, [{ nameNormalized, mobileNormalized, unitId: before.unitId }], [m.personId]);
       if (dups!.length) throw duplicateError(dups!);
     }
 

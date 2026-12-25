@@ -279,3 +279,20 @@ describe("import permissions", () => {
     expect((await err(buildTemplate(wardCtx, "SODOSSO"))).code).toBe("FORBIDDEN");
   });
 });
+
+describe("import into সেক্রেটারিয়েট / দায়িত্বশীল", () => {
+  it("people already in সাথী / সদস্য are not duplicates there; a repeat within the roster is", async () => {
+    const { ctx } = await setup();
+    const root = ctx.scopeOrgUnitId;
+    await createMember(ctx, "SATHI", { orgUnitId: root, name: "করিম উদ্দিন", joiningDate: OLD });
+    await createMember(ctx, "SODOSSO", { orgUnitId: root, name: "রহিম উদ্দিন", joiningDate: OLD });
+    await createMember(ctx, "SECRETARIAT", { orgUnitId: root, name: "আগের সেক্রেটারি", joiningDate: OLD });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildTemplate(ctx, "SECRETARIAT")) as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet("জনশক্তি")!;
+    for (const n of ["করিম উদ্দিন", "রহিম উদ্দিন", "আগের সেক্রেটারি"]) ws.addRow([n, "রেডিয়্যান্ট একাডেমি", OLD]);
+    const p = await createImportPreview(ctx, "SECRETARIAT", Buffer.from(await wb.xlsx.writeBuffer()), "s.xlsx");
+    expect(p.rows.map((r) => r.status)).toEqual(["OK", "OK", "DUPLICATE"]);
+    expect((await confirmImport(ctx, p.batchId, {})).created).toBe(2);
+  });
+});
