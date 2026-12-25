@@ -24,7 +24,7 @@ let fontCss: string | null = null;
  * only for Bengali code points. English: Times New Roman where installed, otherwise the
  * metric-compatible Liberation Serif / Tinos (Times New Roman itself cannot be shipped).
  */
-function fonts(): string {
+export function fonts(): string {
   if (fontCss) return fontCss;
   const BN = "U+0951-0952,U+0964-0965,U+0980-09FE,U+200C-200D,U+25CC";
   const data = readFileSync(path.join(FONT_DIR, "Kalpurush.ttf")).toString("base64");

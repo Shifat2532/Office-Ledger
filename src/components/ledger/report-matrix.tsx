@@ -9,6 +9,8 @@ import { commentText } from "@/lib/report-comments";
 import { LEDGER_LABEL, LEVEL_LABEL, type LedgerKey, type OrgLevelKey } from "@/lib/org-levels";
 import { Card, Select } from "@/components/ui";
 import { ledgerPath } from "./shared";
+import { DownloadLink } from "./download-link";
+import { FileDown } from "lucide-react";
 import { groupLabelHeader, groupUnit, StatusMark, type Counts, type Status, type UnitInfo } from "./attendance-ui";
 
 export type MatrixCell = Status | "U" | "F" | null;
@@ -79,8 +81,20 @@ function CellView({ c }: { c: MatrixCell }) {
 }
 
 /** Person × session matrix laid out like the paper form. */
-export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; data: MatrixData; groupLevel: GroupLevel }) {
+export function ReportMatrix({
+  ledger,
+  data,
+  groupLevel,
+  personHref,
+}: {
+  ledger: LedgerKey;
+  data: MatrixData;
+  groupLevel: GroupLevel;
+  /** When given, each row ends with a download of that person's own report. */
+  personHref?: (personId: string) => string;
+}) {
   const label = LEDGER_LABEL[ledger];
+  const tail = personHref ? [...TAIL, "রিপোর্ট"] : TAIL;
   const multi = data.periods.length > 1;
   const unitsById = useMemo(() => new Map(data.units.map((u) => [u.id, u])), [data]);
   const unitOrder = useMemo(() => new Map(data.units.map((u, i) => [u.id, i])), [data]);
@@ -126,7 +140,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                   {m.label}
                 </th>
               ))}
-              {TAIL.map((h) => (
+              {tail.map((h) => (
                 <th key={h} rowSpan={rs} className="min-w-14 border border-slate-200 bg-slate-50 px-2 py-2 whitespace-nowrap">
                   {h}
                 </th>
@@ -145,7 +159,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
               </th>
             ))}
             {!multi &&
-              TAIL.map((h) => (
+              tail.map((h) => (
                 <th key={h} className="min-w-14 border border-slate-200 px-2 py-2 whitespace-nowrap">
                   {h}
                 </th>
@@ -160,7 +174,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 {toBnDigits(`${s.heldOn.slice(8)}/${s.heldOn.slice(5, 7)}`)}
               </td>
             ))}
-            <td colSpan={TAIL.length} className="border border-slate-200" />
+            <td colSpan={tail.length} className="border border-slate-200" />
           </tr>
           <tr className="text-xs font-semibold">
             <td colSpan={lead} className="border border-slate-200 px-2 py-1 text-right text-slate-600">
@@ -171,7 +185,7 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                 {data.sessions[i]!.future ? "—" : `${toBnDigits(t.present)}/${toBnDigits(t.total)}`}
               </td>
             ))}
-            <td colSpan={TAIL.length} className="border border-slate-200" />
+            <td colSpan={tail.length} className="border border-slate-200" />
           </tr>
         </thead>
         <tbody>
@@ -211,6 +225,19 @@ export function ReportMatrix({ ledger, data, groupLevel }: { ledger: LedgerKey; 
                     <td className="max-w-64 min-w-32 border border-slate-200 px-2 py-1 text-xs whitespace-normal text-slate-700" data-testid="row-comment">
                       {commentText(data.sessions, r.comments)}
                     </td>
+                    {personHref && (
+                      <td className="border border-slate-200 px-1 text-center">
+                        <DownloadLink
+                          href={personHref(r.personId)}
+                          label={`${r.name}-এর রিপোর্ট`}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap text-brand-700 hover:bg-brand-50"
+                          aria-label={`${r.name}-এর রিপোর্ট ডাউনলোড`}
+                          data-testid="person-report"
+                        >
+                          <FileDown className="size-4" /> PDF
+                        </DownloadLink>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

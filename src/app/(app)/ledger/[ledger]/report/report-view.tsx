@@ -128,7 +128,7 @@ export function ReportView({ ledger }: { ledger: LedgerKey }) {
             {data.summary.notApplicable !== undefined && <> · প্রযোজ্য নয় {toBnDigits(data.summary.notApplicable)}টি ঘর</>}
           </p>
           <Legend />
-          <ReportMatrix ledger={ledger} data={data} groupLevel="" />
+          <ReportMatrix ledger={ledger} data={data} groupLevel="" personHref={(id) => `${ledgerApi(ledger)}/reports/${kind}?${query}&person=${id}&format=pdf`} />
         </>
       )}
     </div>

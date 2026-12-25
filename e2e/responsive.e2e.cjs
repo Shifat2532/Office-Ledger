@@ -324,7 +324,7 @@ async function runViewport(browser, vp, seed) {
   });
   await page('monthly-downloads', async () => {
     await download(() => p.locator('a[href*="format=xlsx"]').click(), 'xlsx');
-    await download(() => p.locator('a[href*="format=pdf"]').click(), 'pdf');
+    await download(() => p.locator('a[href*="format=pdf"]:not([href*="person="])').click(), 'pdf');
   }, { auditIt: false });
   await page('report-preview', async () => {
     await Promise.all([p.waitForURL('**/report-preview**'), p.click('a:has-text("PDF প্রিভিউ")')]);
